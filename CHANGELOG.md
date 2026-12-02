@@ -17,3 +17,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - Scheduled scenes in a story, cancelled by the game with `:cancel` in `riverrun play`; the checker refuses a
   schedule by the runtime's own rule (`times 0`, an `interval` of 0, a first time past what a clock counts).
 - The manual's chapter on time, [docs/manual/11-time.md](docs/manual/11-time.md), every block held by the test step.
+
+### Changed
+
+- preflight is a development dependency alone, where `.dependencies` listed it too: a game that depends on tide
+  no longer fetches preflight and its tools.
+- The properties over any bytes, the block read and a saved state restored, run under shakedown's `check`, where
+  they ran on `std.testing.fuzz`: a failure shrinks to a tape that replays it.

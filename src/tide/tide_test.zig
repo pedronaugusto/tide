@@ -400,10 +400,11 @@ test "the same advances give the same due, every time" {
 }
 
 test "any bytes restore or are refused, and a refusal changes nothing" {
-    try std.testing.fuzz({}, struct {
-        fn one(_: void, smith: *std.testing.Smith) anyerror!void {
+    const shakedown = @import("shakedown");
+    try shakedown.check(std.testing.allocator, {}, struct {
+        fn one(_: void, case: *shakedown.Case) anyerror!void {
             var input: [512]u8 = undefined;
-            const bytes = input[0..smith.sliceWithHash(&input, 0)];
+            const bytes = shakedown.gen.bytesInto(case.source, &input);
             var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{persona}, .room = 8 });
             defer t.deinit();
             _ = try t.at(clock, 5, 1);
