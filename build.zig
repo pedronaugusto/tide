@@ -219,7 +219,7 @@ fn storyTests(b: *std.Build, package: *std.Build.Dependency, filters: []const []
     });
 }
 
-fn imports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) []const std.Build.Module.Import {
+fn imports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) []const std.Build.Module.Import {
     const aegis = b.dependency("aegis", .{ .target = target, .optimize = optimize });
     const river = b.dependency("riverrun", .{ .target = target, .optimize = optimize });
     return b.allocator.dupe(std.Build.Module.Import, &.{
