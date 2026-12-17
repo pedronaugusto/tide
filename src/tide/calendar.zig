@@ -193,7 +193,7 @@ pub const Calendar = struct {
             .cycle => |sizes| {
                 const sums = c.sums[i];
                 const rounds = std.math.mul(u64, count / sizes.len, sums[sizes.len]) catch return null;
-                return std.math.add(u64, rounds, sums[count % sizes.len]) catch null;
+                return std.math.add(u64, rounds, sums[@intCast(count % sizes.len)]) catch null; // safe: below sizes.len
             },
         }
     }
