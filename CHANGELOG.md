@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 
 - Clocks the host advances, by ticks or by elapsed time at an exact rate, with pause and rate zero; no clock runs
