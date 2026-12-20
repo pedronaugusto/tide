@@ -20,6 +20,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Changed
 
+- Pins aegis 0.5.0 and riverrun 0.1.0, and requires Zig 0.17.1 (`minimum_zig_version`), the
+  family's Zig; development on preflight 0.21.1 and shakedown 0.8.0, with the release tier's Linux legs laid out by
+  their measured seconds (`legs_seconds` in ci/workflow.json).
 - preflight is a development dependency alone, where `.dependencies` listed it too: a game that depends on tide
   no longer fetches preflight and its tools.
 - The properties over any bytes, the block read and a saved state restored, run under shakedown's `check`, where

@@ -24,7 +24,7 @@ tide's: [docs/manual/11-time.md](docs/manual/11-time.md).
 
 ## Install
 
-Requires Zig 0.17. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/tide`. The runtime is the
+Requires Zig 0.17.1. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/tide`. The runtime is the
 `tide` module, on aegis and riverrun. A story's build that writes calendars and schedules in its `.river` files lists
 `tide.package` in its vocabulary and hands `tide.compiler(dep)` to riverrun's `addStory` as the `tide-compiler`
 package, both on the riverrun the build stands on.
