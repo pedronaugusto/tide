@@ -9,6 +9,7 @@
 //! falls on its last tick.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const Calendar = @import("calendar.zig").Calendar;
 
 /// What a recurrence does when a jump passes several of its occurrences.
@@ -109,11 +110,11 @@ const calendar = @import("calendar.zig");
 
 test "every so many ticks, a number of times" {
     const r: Recurrence = .{ .first = 10, .every = .{ .ticks = 5 }, .times = 3 };
-    try std.testing.expectEqual(@as(?u64, 20), r.occurrence(2, null));
-    try std.testing.expectEqual(@as(u64, 3), r.upTo(0, 1000, null));
-    try std.testing.expectEqual(@as(u64, 2), r.upTo(0, 15, null));
-    try std.testing.expectEqual(@as(u64, 0), r.upTo(0, 9, null));
-    try std.testing.expectEqual(@as(u64, 0), r.upTo(3, 1000, null));
+    try expect.equal(@as(?u64, 20), r.occurrence(2, null));
+    try expect.equal(@as(u64, 3), r.upTo(0, 1000, null));
+    try expect.equal(@as(u64, 2), r.upTo(0, 15, null));
+    try expect.equal(@as(u64, 0), r.upTo(0, 9, null));
+    try expect.equal(@as(u64, 0), r.upTo(3, 1000, null));
 }
 
 test "the same place in every month, however long the month" {
@@ -121,9 +122,9 @@ test "the same place in every month, however long the month" {
     defer c.deinit(std.testing.allocator);
     // the thirty-first of January, in the evening: then the last of each month
     const r: Recurrence = .{ .first = 30 * 4 + 3, .every = .{ .units = .{ .calendar = 0, .unit = 2, .n = 1 } } };
-    try std.testing.expectEqual(@as(?u64, 58 * 4 + 3), r.occurrence(1, &c));
-    try std.testing.expectEqual(@as(?u64, 89 * 4 + 3), r.occurrence(2, &c));
+    try expect.equal(@as(?u64, 58 * 4 + 3), r.occurrence(1, &c));
+    try expect.equal(@as(?u64, 89 * 4 + 3), r.occurrence(2, &c));
     // three months on, the occurrence in April's last evening has come; the one in May has not
-    try std.testing.expectEqual(@as(u64, 4), r.upTo(0, 119 * 4 + 3, &c));
-    try std.testing.expectEqual(@as(u64, 3), r.upTo(0, 119 * 4 + 2, &c));
+    try expect.equal(@as(u64, 4), r.upTo(0, 119 * 4 + 3, &c));
+    try expect.equal(@as(u64, 3), r.upTo(0, 119 * 4 + 2, &c));
 }

@@ -3,6 +3,7 @@
 //! build and its run do with tide.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun-compiler");
 const runtime = @import("riverrun");
 const tide = @import("tide");
@@ -54,11 +55,11 @@ pub const Built = struct {
     /// The one error there is, which must be this one.
     fn only(b: *const Built, line: u32, col: u32, message: []const u8) !void {
         if (b.diags.errors() != 1) for (b.diags.list.items) |d| std.debug.print("{d}:{d}: {s}\n", .{ b.at(d).line, b.at(d).col, d.message });
-        try std.testing.expectEqual(@as(usize, 1), b.diags.errors());
+        try expect.equal(@as(usize, 1), b.diags.errors());
         for (b.diags.list.items) |d| if (d.severity == .err) {
             try std.testing.expectEqualStrings(message, d.message);
-            try std.testing.expectEqual(line, b.at(d).line);
-            try std.testing.expectEqual(col, b.at(d).col);
+            try expect.equal(line, b.at(d).line);
+            try expect.equal(col, b.at(d).col);
         };
         try std.testing.expect(b.compiled == null);
     }
@@ -94,7 +95,7 @@ test "a calendar in the story is compiled, loaded and kept: Sunday evening comes
     var b = try build(school);
     defer b.deinit();
     for (b.diags.list.items) |d| if (d.severity == .err) std.debug.print("{d}:{d}: {s}\n", .{ b.at(d).line, b.at(d).col, d.message });
-    try std.testing.expectEqual(@as(usize, 0), b.diags.errors());
+    try expect.equal(@as(usize, 0), b.diags.errors());
     const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
     const words: runtime.story.Strings = try .init(b.compiled.?.words, .{});
     var arena: std.heap.ArenaAllocator = .init(gpa);
@@ -110,20 +111,20 @@ test "a calendar in the story is compiled, loaded and kept: Sunday evening comes
     const slot = s.factNamed("slot").?;
     const days_left = s.factNamed("days_left").?;
     try std.testing.expectEqualStrings("time", s.scope(s.fact(weekday).scope));
-    try std.testing.expectEqual(@as(u16, 0), memory.get(weekday).one_of);
-    try std.testing.expectEqual(@as(i64, 34), memory.get(days_left).int);
+    try expect.equal(@as(u16, 0), memory.get(weekday).one_of);
+    try expect.equal(@as(i64, 34), memory.get(days_left).int);
 
     // six days and three slots: Sunday evening, the schedule's first occurrence
     var due: [8]tide.Due = undefined;
     const a = try t.advance(turn, 26, &due);
-    try std.testing.expectEqual(@as(usize, 0), a.due.len);
+    try expect.equal(@as(usize, 0), a.due.len);
     const b2 = try t.advance(turn, 1, &due);
-    try std.testing.expectEqual(@as(usize, 1), b2.due.len);
-    try std.testing.expectEqual(@as(u64, s.sectionNamed("ramen").?.raw()), b2.due[0].key);
-    try std.testing.expectEqual(@as(u16, 6), memory.get(weekday).one_of);
-    try std.testing.expectEqual(@as(u16, 3), memory.get(slot).one_of);
+    try expect.equal(@as(usize, 1), b2.due.len);
+    try expect.equal(@as(u64, s.sectionNamed("ramen").?.raw()), b2.due[0].key);
+    try expect.equal(@as(u16, 6), memory.get(weekday).one_of);
+    try expect.equal(@as(u16, 3), memory.get(slot).one_of);
     // the deadline counts the days begun before it: from day 6 to day 34
-    try std.testing.expectEqual(@as(i64, 28), memory.get(days_left).int);
+    try expect.equal(@as(i64, 28), memory.get(days_left).int);
 
     // what the schedule's section says, now that its condition holds
     var session: runtime.run.Session = try .init(gpa, &s, &words, memory.store(), &runtime.run.Host.none, .{});
@@ -135,7 +136,7 @@ test "a calendar in the story is compiled, loaded and kept: Sunday evening comes
     // a week on, it comes due again; five times in all
     var total: usize = 1;
     for (0..6) |_| total += (try t.advance(turn, 28, &due)).due.len;
-    try std.testing.expectEqual(@as(usize, 5), total);
+    try expect.equal(@as(usize, 5), total);
 }
 
 test "a time misnamed is refused by tide's judge, where its value is written" {
@@ -177,9 +178,9 @@ test "a fact the calendar keeps is never the story's too" {
     var b = try build(text);
     defer b.deinit();
     try std.testing.expectEqualStrings("`weekday` is declared twice: first at school.river:7:3, then by the calendar `school`", b.diags.list.items[0].message);
-    try std.testing.expectEqual(@as(u32, 16), b.at(b.diags.list.items[0]).line);
+    try expect.equal(@as(u32, 16), b.at(b.diags.list.items[0]).line);
     // at the fact's name in `[place weekday]`, where the calendar declares it
-    try std.testing.expectEqual(@as(u32, 22), b.at(b.diags.list.items[0]).col);
+    try expect.equal(@as(u32, 22), b.at(b.diags.list.items[0]).col);
 }
 
 test "a schedule tide's runtime would refuse is refused by the checker, by the runtime's own rule" {
@@ -217,7 +218,7 @@ test "a place without names is a number, kept in an int" {
         \\-> end
     );
     defer b.deinit();
-    try std.testing.expectEqual(@as(usize, 0), b.diags.errors());
+    try expect.equal(@as(usize, 0), b.diags.errors());
     const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
@@ -227,7 +228,7 @@ test "a place without names is a number, kept in an int" {
     defer t.deinit();
     var due: [1]tide.Due = undefined;
     _ = try t.advance(t.clockNamed("minutes").?, 23 * 60, &due);
-    try std.testing.expectEqual(@as(i64, 23), memory.get(s.factNamed("hour").?).int);
+    try expect.equal(@as(i64, 23), memory.get(s.factNamed("hour").?).int);
 }
 
 test "a story without its block, or with a damaged one, is refused before anything is kept" {
@@ -241,12 +242,12 @@ test "a story without its block, or with a damaged one, is refused before anythi
     defer memory.deinit();
     // the block read alone: cut short anywhere, it is refused
     const blk = s.block(tide.block.name).?;
-    for (0..blk.bytes.len) |n| try std.testing.expectError(error.Malformed, tide.block.read(arena.allocator(), blk.bytes[0..n]));
+    for (0..blk.bytes.len) |n| try expect.failure(error.Malformed, tide.block.read(arena.allocator(), blk.bytes[0..n]));
     // a story that declares no time has no block
     var other = try build("== a\n-> end\n");
     defer other.deinit();
     const without: runtime.story.Story = try .init(other.compiled.?.graph, .{});
-    try std.testing.expectError(error.NoTime, tide.fromStory(gpa, &without, null, .{}));
+    try expect.failure(error.NoTime, tide.fromStory(gpa, &without, null, .{}));
 }
 
 test "any text through riverrun's reader, checker and compiler with tide registered is a story told and its time kept, or diagnostics; never a crash" {

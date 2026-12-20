@@ -5,6 +5,7 @@
 //! a dead entry. Its room is set when it is made; nothing allocates after.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 
 pub const none = std.math.maxInt(u32);
@@ -105,8 +106,8 @@ test "entries come out by tick, then by order, whatever was removed" {
         a.* = e.at;
         o.* = e.order;
     }
-    try std.testing.expectEqualSlices(u64, &.{ 1, 2, 3, 3, 7, 7, 9 }, &out);
-    try std.testing.expectEqualSlices(u64, &.{ 4, 6, 1, 3, 2, 7, 0 }, &orders);
+    try expect.equalSlices(u64, &.{ 1, 2, 3, 3, 7, 7, 9 }, &out);
+    try expect.equalSlices(u64, &.{ 4, 6, 1, 3, 2, 7, 0 }, &orders);
     try std.testing.expect(q.peek() == null);
-    for (places) |p| try std.testing.expectEqual(none, p);
+    for (places) |p| try expect.equal(none, p);
 }

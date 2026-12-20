@@ -10,6 +10,7 @@
 //! each unit's place in the next, and each cycle's place.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 
 pub const max_units = 8;
 pub const max_cycles = 8;
@@ -260,34 +261,34 @@ test "a tick reads as slots, days, months and weekdays" {
     defer c.deinit(std.testing.allocator);
     // day 40 is the tenth of February; its evening is slot 3
     const m = c.moment(40 * 4 + 3);
-    try std.testing.expectEqual(@as(u64, 3), m.places[0]);
-    try std.testing.expectEqual(@as(u64, 40), m.counts[1]);
-    try std.testing.expectEqual(@as(u64, 9), m.places[1]);
-    try std.testing.expectEqual(@as(u64, 1), m.places[2]);
-    try std.testing.expectEqual(@as(u64, 40 % 7), m.cycles[0]);
+    try expect.equal(@as(u64, 3), m.places[0]);
+    try expect.equal(@as(u64, 40), m.counts[1]);
+    try expect.equal(@as(u64, 9), m.places[1]);
+    try expect.equal(@as(u64, 1), m.places[2]);
+    try expect.equal(@as(u64, 40 % 7), m.cycles[0]);
     // the first of March, and of the next January
-    try std.testing.expectEqual(@as(?u64, 59 * 4), c.tickOf(2, 2));
-    try std.testing.expectEqual(@as(?u64, 365 * 4), c.tickOf(2, 12));
+    try expect.equal(@as(?u64, 59 * 4), c.tickOf(2, 2));
+    try expect.equal(@as(?u64, 365 * 4), c.tickOf(2, 12));
 }
 
 test "the next Sunday evening, from anywhere in the week" {
     var c = try Calendar.init(std.testing.allocator, persona);
     defer c.deinit(std.testing.allocator);
     const sunday_evening = [_]Want{ .{ .what = .{ .cycle = 0 }, .value = 6 }, .{ .what = .{ .place = 0 }, .value = 3 } };
-    try std.testing.expectEqual(@as(u64, 6 * 4 + 3), try c.next(0, &sunday_evening));
-    try std.testing.expectEqual(@as(u64, 6 * 4 + 3), try c.next(6 * 4 + 3, &sunday_evening));
-    try std.testing.expectEqual(@as(u64, 13 * 4 + 3), try c.next(6 * 4 + 4, &sunday_evening));
+    try expect.equal(@as(u64, 6 * 4 + 3), try c.next(0, &sunday_evening));
+    try expect.equal(@as(u64, 6 * 4 + 3), try c.next(6 * 4 + 3, &sunday_evening));
+    try expect.equal(@as(u64, 13 * 4 + 3), try c.next(6 * 4 + 4, &sunday_evening));
 }
 
 test "a calendar that does not hold together is refused" {
     const gpa = std.testing.allocator;
-    try std.testing.expectError(error.NamesDoNotFit, Calendar.init(gpa, .{ .name = "x", .units = &.{
+    try expect.failure(error.NamesDoNotFit, Calendar.init(gpa, .{ .name = "x", .units = &.{
         .{ .name = "slot", .size = .{ .fixed = 1 }, .names = &.{ "a", "b" } },
         .{ .name = "day", .size = .{ .fixed = 4 } },
     } }));
-    try std.testing.expectError(error.BadCycle, Calendar.init(gpa, .{ .name = "x", .units = &.{.{ .name = "day", .size = .{ .fixed = 1 } }}, .cycles = &.{.{ .name = "w", .unit = 1, .length = 7 }} }));
-    try std.testing.expectError(error.EmptySize, Calendar.init(gpa, .{ .name = "x", .units = &.{.{ .name = "day", .size = .{ .fixed = 0 } }} }));
-    try std.testing.expectError(error.CalendarTooLarge, Calendar.init(gpa, .{ .name = "x", .units = &.{
+    try expect.failure(error.BadCycle, Calendar.init(gpa, .{ .name = "x", .units = &.{.{ .name = "day", .size = .{ .fixed = 1 } }}, .cycles = &.{.{ .name = "w", .unit = 1, .length = 7 }} }));
+    try expect.failure(error.EmptySize, Calendar.init(gpa, .{ .name = "x", .units = &.{.{ .name = "day", .size = .{ .fixed = 0 } }} }));
+    try expect.failure(error.CalendarTooLarge, Calendar.init(gpa, .{ .name = "x", .units = &.{
         .{ .name = "a", .size = .{ .fixed = 1 << 40 } },
         .{ .name = "b", .size = .{ .fixed = 1 << 40 } },
     } }));

@@ -11,6 +11,7 @@
 //! tag known, and the block must end where its last record does.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const calendar = @import("calendar.zig");
 const schedule = @import("schedule.zig");
 const aegis = @import("aegis");
@@ -344,19 +345,19 @@ test "a plan reads back as it was written" {
     const bytes = try write(std.testing.allocator, plan);
     defer std.testing.allocator.free(bytes);
     const back = try read(arena.allocator(), bytes);
-    try std.testing.expectEqual(@as(u16, 3), back.clocks[0]);
+    try expect.equal(@as(u16, 3), back.clocks[0]);
     try std.testing.expectEqualStrings("month", back.calendars[0].units[1].name);
-    try std.testing.expectEqual(@as(u32, 28), back.calendars[0].units[1].size.cycle[1]);
-    try std.testing.expectEqual(@as(u32, 3), back.calendars[0].cycles[0].offset);
-    try std.testing.expectEqual(@as(u64, 136), back.derived[0].what.until.at);
-    try std.testing.expectEqual(@as(u64, 4), back.derived[1].what.drift.per);
-    try std.testing.expectEqual(@as(?u64, 5), back.schedules[0].times);
-    try std.testing.expectEqual(schedule.Policy.once, back.schedules[0].policy);
+    try expect.equal(@as(u32, 28), back.calendars[0].units[1].size.cycle[1]);
+    try expect.equal(@as(u32, 3), back.calendars[0].cycles[0].offset);
+    try expect.equal(@as(u64, 136), back.derived[0].what.until.at);
+    try expect.equal(@as(u64, 4), back.derived[1].what.drift.per);
+    try expect.equal(@as(?u64, 5), back.schedules[0].times);
+    try expect.equal(schedule.Policy.once, back.schedules[0].policy);
     // cut short anywhere, or with a byte too many, it is refused
-    for (0..bytes.len) |n| try std.testing.expectError(error.Malformed, read(arena.allocator(), bytes[0..n]));
+    for (0..bytes.len) |n| try expect.failure(error.Malformed, read(arena.allocator(), bytes[0..n]));
     const longer = try std.mem.concat(std.testing.allocator, u8, &.{ bytes, &.{0} });
     defer std.testing.allocator.free(longer);
-    try std.testing.expectError(error.Malformed, read(arena.allocator(), longer));
+    try expect.failure(error.Malformed, read(arena.allocator(), longer));
 }
 
 test "any bytes are read or refused, never crash" {

@@ -4,6 +4,7 @@
 //! replays exactly. Each writes through a riverrun store, counting its writes.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const facts = @import("riverrun").facts;
 const Tide = @import("Tide.zig");
 const calendar = @import("calendar.zig");
@@ -129,31 +130,31 @@ test "a day spent by actions at rate zero: slots pass, the day rolls over, days_
     });
     defer t.deinit();
     try t.sync();
-    try std.testing.expectEqual(@as(i64, 5), s.int(days_left));
+    try expect.equal(@as(i64, 5), s.int(days_left));
     var buf: [4]Tide.Due = undefined;
     // real time passes and the world does not move
     _ = try t.elapse(clock, 1_000_000, &buf);
-    try std.testing.expectEqual(@as(i64, 0), s.int(time));
+    try expect.equal(@as(i64, 0), s.int(time));
     // three actions spend the morning, noon and afternoon
     for (0..3) |_| _ = try t.advance(clock, 1, &buf);
-    try std.testing.expectEqual(@as(u16, 3), s.of(slot));
-    try std.testing.expectEqual(@as(i64, 5), s.int(days_left));
+    try expect.equal(@as(u16, 3), s.of(slot));
+    try expect.equal(@as(i64, 5), s.int(days_left));
     const day_writes = s.writes[day.raw()];
     // the evening's action rolls the day over, and the countdown follows
     _ = try t.advance(clock, 1, &buf);
-    try std.testing.expectEqual(@as(u16, 0), s.of(slot));
-    try std.testing.expectEqual(@as(i64, 1), s.int(day));
-    try std.testing.expectEqual(@as(u16, 1), s.of(weekday));
-    try std.testing.expectEqual(@as(i64, 4), s.int(days_left));
-    try std.testing.expectEqual(day_writes + 1, s.writes[day.raw()]);
+    try expect.equal(@as(u16, 0), s.of(slot));
+    try expect.equal(@as(i64, 1), s.int(day));
+    try expect.equal(@as(u16, 1), s.of(weekday));
+    try expect.equal(@as(i64, 4), s.int(days_left));
+    try expect.equal(day_writes + 1, s.writes[day.raw()]);
     // an action within the day writes the slot and nothing that did not change
     const left_writes = s.writes[days_left.raw()];
     _ = try t.advance(clock, 1, &buf);
-    try std.testing.expectEqual(day_writes + 1, s.writes[day.raw()]);
-    try std.testing.expectEqual(left_writes, s.writes[days_left.raw()]);
+    try expect.equal(day_writes + 1, s.writes[day.raw()]);
+    try expect.equal(left_writes, s.writes[days_left.raw()]);
     // past the deadline it stays at zero
     _ = try t.advance(clock, 40, &buf);
-    try std.testing.expectEqual(@as(i64, 0), s.int(days_left));
+    try expect.equal(@as(i64, 0), s.int(days_left));
 }
 
 test "two clocks at rates the host changes, exact, and drift crossing its year at exactly the right step" {
@@ -182,9 +183,9 @@ test "two clocks at rates the host changes, exact, and drift crossing its year a
         }
     }
     // the ship loses two fifths of each year, a whole one in two and a half: the 25th step crosses it
-    try std.testing.expectEqual(@as(u64, 25), steps);
-    try std.testing.expectEqual(@as(u64, 25 * step), t.now(earth));
-    try std.testing.expectEqual(@as(u64, 25 * step * 3 / 5), t.now(vessel));
+    try expect.equal(@as(u64, 25), steps);
+    try expect.equal(@as(u64, 25 * step), t.now(earth));
+    try expect.equal(@as(u64, 25 * step * 3 / 5), t.now(vessel));
     // the host slows the ship to a crawl, then stops it; earth runs on
     try t.setRate(vessel, .{ .ticks = 1, .per = 10 });
     _ = try t.elapse(earth, year_s, &buf);
@@ -192,9 +193,9 @@ test "two clocks at rates the host changes, exact, and drift crossing its year a
     try t.pause(vessel, true);
     _ = try t.elapse(earth, year_s, &buf);
     _ = try t.elapse(vessel, year_s, &buf);
-    try std.testing.expectEqual(@as(u64, 25 * step * 3 / 5 + year_s / 10), t.now(vessel));
+    try expect.equal(@as(u64, 25 * step * 3 / 5 + year_s / 10), t.now(vessel));
     const want = @divFloor(@as(i128, t.now(earth)) - t.now(vessel), year_s);
-    try std.testing.expectEqual(@as(i64, @intCast(want)), s.int(drift));
+    try expect.equal(@as(i64, @intCast(want)), s.int(drift));
 }
 
 test "a week skipped: each occurrence comes due once, in order, or once for all under `once`" {
@@ -211,7 +212,7 @@ test "a week skipped: each occurrence comes due once, in order, or once for all 
     _ = try t.every(clock, .{ .first = 3, .every = .{ .ticks = 4 }, .policy = .once }, 4);
     var buf: [32]Tide.Due = undefined;
     const got = try t.advance(clock, 7 * 4, &buf);
-    try std.testing.expectEqual(@as(u64, 0), got.left);
+    try expect.equal(@as(u64, 0), got.left);
     var keys: [32]u64 = undefined;
     var ats: [32]u64 = undefined;
     for (got.due, 0..) |d, i| {
@@ -219,10 +220,10 @@ test "a week skipped: each occurrence comes due once, in order, or once for all 
         ats[i] = d.at;
     }
     // by tick, then by when each was scheduled; the coalesced market once, at its first, standing for seven
-    try std.testing.expectEqualSlices(u64, &.{ 1, 4, 1, 3, 1, 1, 1, 1, 1, 2 }, keys[0..got.due.len]);
-    try std.testing.expectEqualSlices(u64, &.{ 3, 3, 7, 9, 11, 15, 19, 23, 27, 27 }, ats[0..got.due.len]);
-    try std.testing.expectEqual(@as(u64, 7), got.due[1].count);
-    for (got.due) |d| if (d.key != 4) try std.testing.expectEqual(@as(u64, 1), d.count);
+    try expect.equalSlices(u64, &.{ 1, 4, 1, 3, 1, 1, 1, 1, 1, 2 }, keys[0..got.due.len]);
+    try expect.equalSlices(u64, &.{ 3, 3, 7, 9, 11, 15, 19, 23, 27, 27 }, ats[0..got.due.len]);
+    try expect.equal(@as(u64, 7), got.due[1].count);
+    for (got.due) |d| if (d.key != 4) try expect.equal(@as(u64, 1), d.count);
 }
 
 test "a full buffer stops the clock where it is, and the rest comes due on the next advance" {
@@ -231,16 +232,16 @@ test "a full buffer stops the clock where it is, and the rest comes due on the n
     _ = try t.every(clock, .{ .first = 10, .every = .{ .ticks = 10 }, .times = 5 }, 7);
     var buf: [2]Tide.Due = undefined;
     const a = try t.advance(clock, 100, &buf);
-    try std.testing.expectEqual(@as(usize, 2), a.due.len);
-    try std.testing.expectEqual(@as(u64, 30), t.now(clock));
-    try std.testing.expectEqual(@as(u64, 70), a.left);
+    try expect.equal(@as(usize, 2), a.due.len);
+    try expect.equal(@as(u64, 30), t.now(clock));
+    try expect.equal(@as(u64, 70), a.left);
     const b = try t.advance(clock, a.left, &buf);
-    try std.testing.expectEqual(@as(u64, 30), b.due[0].at);
+    try expect.equal(@as(u64, 30), b.due[0].at);
     const c = try t.advance(clock, b.left, &buf);
-    try std.testing.expectEqual(@as(usize, 1), c.due.len);
-    try std.testing.expectEqual(@as(u64, 50), c.due[0].at);
-    try std.testing.expectEqual(@as(u64, 0), c.left);
-    try std.testing.expectEqual(@as(u64, 100), t.now(clock));
+    try expect.equal(@as(usize, 1), c.due.len);
+    try expect.equal(@as(u64, 50), c.due[0].at);
+    try expect.equal(@as(u64, 0), c.left);
+    try expect.equal(@as(u64, 100), t.now(clock));
 }
 
 test "two calendars on one clock: a moon beside the week" {
@@ -254,11 +255,11 @@ test "two calendars on one clock: a moon beside the week" {
     var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world", .fact = time }}, .calendars = &.{ persona, lunar }, .store = s.store() });
     defer t.deinit();
     try t.sync();
-    try std.testing.expectEqual(@as(u16, 2), s.of(moon));
+    try expect.equal(@as(u16, 2), s.of(moon));
     var buf: [1]Tide.Due = undefined;
     _ = try t.advance(clock, 4 * 3, &buf);
-    try std.testing.expectEqual(@as(u16, 1), s.of(moon));
-    try std.testing.expectEqual(@as(u16, 3), s.of(weekday));
+    try expect.equal(@as(u16, 1), s.of(moon));
+    try expect.equal(@as(u16, 3), s.of(weekday));
 }
 
 // Elapses `elapsed` on `t`, going on until nothing is left; how many came due.
@@ -289,10 +290,10 @@ test "catching up on an absence is the same however the time is handed over" {
         away -= piece;
         n_pieces += try catchUp(&pieces, piece, &buf);
     }
-    try std.testing.expectEqual(@as(u64, 3 * 24 * 60), whole.now(clock));
-    try std.testing.expectEqual(whole.now(clock), pieces.now(clock));
-    try std.testing.expectEqual(@as(usize, 3 * 24 + 1), n_whole);
-    try std.testing.expectEqual(n_whole, n_pieces);
+    try expect.equal(@as(u64, 3 * 24 * 60), whole.now(clock));
+    try expect.equal(whole.now(clock), pieces.now(clock));
+    try expect.equal(@as(usize, 3 * 24 + 1), n_whole);
+    try expect.equal(n_whole, n_pieces);
 }
 
 test "a restore to an earlier moment replays what comes due exactly as the first time" {
@@ -313,16 +314,16 @@ test "a restore to an earlier moment replays what comes due exactly as the first
     const after = t.now(clock);
     try std.testing.expect(after > before and a.due.len > 0);
     const report = try snapshot.restore(&t, saved);
-    try std.testing.expectEqual(snapshot.Report{}, report);
-    try std.testing.expectEqual(before, t.now(clock));
-    try std.testing.expectEqual(@as(i64, @intCast(before)), s.int(time));
+    try expect.equal(snapshot.Report{}, report);
+    try expect.equal(before, t.now(clock));
+    try expect.equal(@as(i64, @intCast(before)), s.int(time));
     const b = try t.elapse(clock, 200, &buf);
-    try std.testing.expectEqual(after, t.now(clock));
-    try std.testing.expectEqual(a.due.len, b.due.len);
+    try expect.equal(after, t.now(clock));
+    try expect.equal(a.due.len, b.due.len);
     for (first[0..a.due.len], b.due) |x, y| {
-        try std.testing.expectEqual(x.key, y.key);
-        try std.testing.expectEqual(x.at, y.at);
-        try std.testing.expectEqual(x.count, y.count);
+        try expect.equal(x.key, y.key);
+        try expect.equal(x.at, y.at);
+        try expect.equal(x.count, y.count);
     }
 }
 
@@ -337,11 +338,11 @@ test "a restore matches clocks by name and reports what no longer fits" {
     var b = try Tide.init(gpa, .{ .clocks = &.{ .{ .name = "waking" }, .{ .name = "world" } } });
     defer b.deinit();
     const report = try snapshot.restore(&b, saved);
-    try std.testing.expectEqual(snapshot.Report{ .dropped_clocks = 1, .missing_clocks = 1, .dropped_schedules = 2 }, report);
+    try expect.equal(snapshot.Report{ .dropped_clocks = 1, .missing_clocks = 1, .dropped_schedules = 2 }, report);
     var buf: [4]Tide.Due = undefined;
     const got = try b.advance(.fromRaw(1), 10, &buf);
-    try std.testing.expectEqual(@as(usize, 1), got.due.len);
-    try std.testing.expectEqual(@as(u64, 3), got.due[0].key);
+    try expect.equal(@as(usize, 1), got.due.len);
+    try expect.equal(@as(u64, 3), got.due[0].key);
 }
 
 test "every bound is a named error, and a refused snapshot changes nothing" {
@@ -349,21 +350,21 @@ test "every bound is a named error, and a refused snapshot changes nothing" {
     defer t.deinit();
     _ = try t.at(clock, 5, 1);
     _ = try t.after(clock, 6, 2);
-    try std.testing.expectError(error.NoRoom, t.at(clock, 7, 3));
-    try std.testing.expectError(error.BadRecurrence, t.every(clock, .{ .first = 0, .every = .{ .ticks = 0 } }, 4));
-    try std.testing.expectError(error.BadRecurrence, t.every(clock, .{ .first = 0, .every = .{ .units = .{ .calendar = 0, .unit = 0, .n = 1 } } }, 4));
+    try expect.failure(error.NoRoom, t.at(clock, 7, 3));
+    try expect.failure(error.BadRecurrence, t.every(clock, .{ .first = 0, .every = .{ .ticks = 0 } }, 4));
+    try expect.failure(error.BadRecurrence, t.every(clock, .{ .first = 0, .every = .{ .units = .{ .calendar = 0, .unit = 0, .n = 1 } } }, 4));
     var buf: [4]Tide.Due = undefined;
-    try std.testing.expectError(error.ClockOverflow, t.advance(clock, Tide.max_tick + 1, &buf));
-    try std.testing.expectError(error.UnknownClock, t.advance(.fromRaw(3), 1, &buf));
-    try std.testing.expectError(error.BadRate, t.setRate(clock, .{ .ticks = 1, .per = 0 }));
-    try std.testing.expectError(error.DuplicateName, Tide.init(gpa, .{ .clocks = &.{ .{ .name = "a" }, .{ .name = "a" } } }));
+    try expect.failure(error.ClockOverflow, t.advance(clock, Tide.max_tick + 1, &buf));
+    try expect.failure(error.UnknownClock, t.advance(.fromRaw(3), 1, &buf));
+    try expect.failure(error.BadRate, t.setRate(clock, .{ .ticks = 1, .per = 0 }));
+    try expect.failure(error.DuplicateName, Tide.init(gpa, .{ .clocks = &.{ .{ .name = "a" }, .{ .name = "a" } } }));
     const saved = try snapshot.write(&t, gpa);
     defer gpa.free(saved);
-    try std.testing.expectError(error.BadSnapshot, snapshot.restore(&t, saved[0 .. saved.len - 1]));
-    try std.testing.expectError(error.BadSnapshot, snapshot.restore(&t, "TIDESNAP"));
+    try expect.failure(error.BadSnapshot, snapshot.restore(&t, saved[0 .. saved.len - 1]));
+    try expect.failure(error.BadSnapshot, snapshot.restore(&t, "TIDESNAP"));
     const got = try t.advance(clock, 10, &buf);
-    try std.testing.expectEqual(@as(usize, 2), got.due.len);
-    try std.testing.expectEqual(@as(u64, 10), t.now(clock));
+    try expect.equal(@as(usize, 2), got.due.len);
+    try expect.equal(@as(u64, 10), t.now(clock));
 }
 
 test "cancelled schedules never come due, and their room is taken again" {
@@ -375,9 +376,9 @@ test "cancelled schedules never come due, and their room is taken again" {
         try std.testing.expect(!t.cancel(tok));
     }
     _ = try t.at(clock, 5, 7);
-    try std.testing.expectEqual(@as(u32, 1), t.cancelKey(7));
+    try expect.equal(@as(u32, 1), t.cancelKey(7));
     var buf: [4]Tide.Due = undefined;
-    try std.testing.expectEqual(@as(usize, 0), (try t.advance(clock, 10, &buf)).due.len);
+    try expect.equal(@as(usize, 0), (try t.advance(clock, 10, &buf)).due.len);
 }
 
 test "the same advances give the same due, every time" {
@@ -396,7 +397,7 @@ test "the same advances give the same due, every time" {
         };
         @memset(run[n..], 0);
     }
-    try std.testing.expectEqualSlices(u64, &runs[0], &runs[1]);
+    try expect.equalSlices(u64, &runs[0], &runs[1]);
 }
 
 test "any bytes restore or are refused, and a refusal changes nothing" {
@@ -411,7 +412,7 @@ test "any bytes restore or are refused, and a refusal changes nothing" {
             _ = snapshot.restore(&t, bytes) catch |err| switch (err) {
                 error.OutOfMemory => return err,
                 else => {
-                    try std.testing.expectEqual(@as(u64, 0), t.now(clock));
+                    try expect.equal(@as(u64, 0), t.now(clock));
                     return;
                 },
             };

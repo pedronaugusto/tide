@@ -19,6 +19,7 @@
 //! place of the calendar takes it (`sunday evening`).
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const riverrun = @import("riverrun-compiler");
 const tide = @import("tide");
 
@@ -294,9 +295,9 @@ test "an instant's words: counts, places by fact and by name" {
     };
     const s: ast.Section = .{ .span = .none, .name = .{ .text = "school", .span = .none }, .kind = .scene, .tags = &.{}, .body = &.{}, .subsections = &parts };
     const read = try instant(a, &s, &.{"day 3 evening"});
-    try std.testing.expectEqual(@as(u64, 3), read.instant.count.?.n);
-    try std.testing.expectEqual(@as(u64, 1), read.instant.places()[0].value);
-    try std.testing.expectEqual(@as(u64, 0), (try instant(a, &s, &.{ "slot morning", "day 1" })).instant.places()[0].value);
+    try expect.equal(@as(u64, 3), read.instant.count.?.n);
+    try expect.equal(@as(u64, 1), read.instant.places()[0].value);
+    try expect.equal(@as(u64, 0), (try instant(a, &s, &.{ "slot morning", "day 1" })).instant.places()[0].value);
     try std.testing.expectEqualStrings("`slot` is one of morning, evening: `noon` is not one", (try instant(a, &s, &.{"slot noon"})).problem);
     try std.testing.expectEqualStrings("`dawn` is not a place or a count of `school`", (try instant(a, &s, &.{"dawn"})).problem);
     try std.testing.expectEqualStrings("`day` takes its count: `day 34`", (try instant(a, &s, &.{"day"})).problem);

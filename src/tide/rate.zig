@@ -4,6 +4,7 @@
 //! large one reach the same tick, and no float ever drifts.
 
 const std = @import("std");
+const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 
 pub const Rate = struct {
@@ -53,17 +54,17 @@ test "many small elapses reach the tick one large one does" {
     var large: Meter = small;
     var sum: u64 = 0;
     for (0..1000) |_| sum += small.convert(1);
-    try std.testing.expectEqual(large.convert(1000), sum);
-    try std.testing.expectEqual(small.carry, large.carry);
+    try expect.equal(large.convert(1000), sum);
+    try expect.equal(small.carry, large.carry);
 }
 
 test "a paused or zero rate moves nothing, and keeps its fraction" {
     var m: Meter = .{ .rate = .{ .ticks = 1, .per = 2 } };
-    try std.testing.expectEqual(@as(u64, 0), m.convert(1));
+    try expect.equal(@as(u64, 0), m.convert(1));
     m.paused = true;
-    try std.testing.expectEqual(@as(u64, 0), m.convert(100));
+    try expect.equal(@as(u64, 0), m.convert(100));
     m.paused = false;
-    try std.testing.expectEqual(@as(u64, 1), m.convert(1));
+    try expect.equal(@as(u64, 1), m.convert(1));
     m.set(.zero);
-    try std.testing.expectEqual(@as(u64, 0), m.convert(1_000_000));
+    try expect.equal(@as(u64, 0), m.convert(1_000_000));
 }

@@ -7,6 +7,7 @@ const block = @import("block.zig");
 const calendar = @import("calendar.zig");
 
 const testing = std.testing;
+const expect = @import("shakedown").expect;
 
 /// A plan within the block's bounds.
 fn plan(s: *shakedown.Source, a: std.mem.Allocator) !block.Plan {
@@ -46,7 +47,7 @@ test "any plan written reads back as itself" {
                 std.debug.print("written plan refused: {s}\n", .{@errorName(err)});
                 return err;
             };
-            try testing.expectEqualDeep(p, back);
+            try expect.equalDeep(p, back);
         }
     }.one, .{ .cases = 2000, .seed = 0xb10c });
 }
@@ -66,8 +67,8 @@ test "any bytes read to a plan or Malformed, and a block reads whole or not at a
             };
             // A byte past the last record is refused, as is any cut.
             const longer = try std.mem.concat(a, u8, &.{ bytes, "\x00" });
-            try testing.expectError(error.Malformed, block.read(a, longer));
-            if (bytes.len > 0) try testing.expectError(error.Malformed, block.read(a, bytes[0 .. bytes.len - 1]));
+            try expect.failure(error.Malformed, block.read(a, longer));
+            if (bytes.len > 0) try expect.failure(error.Malformed, block.read(a, bytes[0 .. bytes.len - 1]));
         }
     }.one, .{ .cases = 3000, .seed = 0xb10d });
 }
