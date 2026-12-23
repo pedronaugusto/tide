@@ -367,6 +367,33 @@ test "every bound is a named error, and a refused snapshot changes nothing" {
     try expect.equal(@as(u64, 10), t.now(clock));
 }
 
+test "a snapshot whose orders no tide gave is refused, and changes nothing" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }} });
+    defer t.deinit();
+    _ = try t.at(clock, 5, 1);
+    const saved = try snapshot.write(&t, gpa);
+    defer gpa.free(saved);
+    var buf: [4]Tide.Due = undefined;
+    _ = try t.advance(clock, 3, &buf);
+    // the bytes end with next_order:u64 slots:u32, and the one slot's clock:u16 key:u64 order:u64 kind:u8 at:u64
+    const slot_order = saved.len - 17;
+    const next_order = saved.len - 39;
+    for ([_]usize{ slot_order, next_order }) |field| {
+        const changed = try gpa.dupe(u8, saved);
+        defer gpa.free(changed);
+        @memset(changed[field..][0..8], 0xFF);
+        try expect.failure(error.BadSnapshot, snapshot.restore(&t, changed));
+        try expect.equal(@as(u64, 3), t.now(clock));
+    }
+    // the schedule held is still due, and the snapshot as it was written still restores
+    try expect.equal(@as(usize, 1), (try t.advance(clock, 2, &buf)).due.len);
+    try expect.equal(snapshot.Report{}, try snapshot.restore(&t, saved));
+    _ = try t.at(clock, 5, 2);
+    const got = try t.advance(clock, 5, &buf);
+    try expect.equal(@as(usize, 2), got.due.len);
+    try expect.equal(@as(u64, 1), got.due[0].key);
+}
+
 test "a tide refused at any step, or out of memory, frees what it had made" {
     const flat: Tide.CalendarDecl = .{ .clock = clock, .decl = .{ .name = "flat", .units = &.{.{ .name = "day", .size = .{ .fixed = 0 } }} } };
     try expect.failure(error.EmptySize, Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{flat} }));

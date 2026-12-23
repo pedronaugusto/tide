@@ -12,6 +12,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   holds them all.
 - `Calendar.next` finds the first tick at or after `from` where every place holds, `from` itself in the middle of a
   unit among them, and from tick 0 where the calendar's `start` falls inside a unit: `[start 2]` with `[at sunday]`.
+- A snapshot whose orders no tide gave, a slot's not below the next, or the next past what a tide counts, is
+  `BadSnapshot`, and changes nothing.
 
 ## [0.1.1] - 2026-12-20
 

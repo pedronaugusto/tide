@@ -21,6 +21,7 @@
 //!     times      = 0 | 1 n:u64
 //!     name       = len:u16 bytes
 //!
+//! Every slot's order is below next_order, and next_order at most max_order.
 //! Little-endian throughout.
 
 const std = @import("std");
@@ -30,6 +31,8 @@ const queue = @import("queue.zig");
 
 pub const magic = "TIDESNAP";
 pub const version: u16 = 1;
+/// The furthest a saved tide's orders go: it has as many again to give before a u64 runs out.
+const max_order: u64 = std.math.maxInt(i64);
 
 pub const Error = error{
     OutOfMemory,
@@ -172,19 +175,21 @@ fn read(t: *const Tide, r: *Reader) Error!Saved {
     errdefer t.gpa.free(calendars);
     for (calendars) |*c| c.* = try r.name();
     const next_order = try r.int(u64);
+    if (next_order > max_order) return error.BadSnapshot;
     const n_slots = try r.int(u32);
     if (n_slots > t.slots.len) return error.NoRoom;
     const slots = try t.gpa.alloc(SavedSlot, n_slots);
     errdefer t.gpa.free(slots);
-    for (slots) |*s| s.* = try readSlot(r, n_clocks, n_calendars);
+    for (slots) |*s| s.* = try readSlot(r, n_clocks, n_calendars, next_order);
     return .{ .clocks = clocks, .calendars = calendars, .next_order = next_order, .slots = slots };
 }
 
-fn readSlot(r: *Reader, n_clocks: u16, n_calendars: u16) Error!SavedSlot {
+fn readSlot(r: *Reader, n_clocks: u16, n_calendars: u16, next_order: u64) Error!SavedSlot {
     const clock = try r.int(u16);
     if (clock >= n_clocks) return error.BadSnapshot;
     const key = try r.int(u64);
     const order = try r.int(u64);
+    if (order >= next_order) return error.BadSnapshot;
     switch (try r.int(u8)) {
         0 => {
             const at = try r.int(u64);
@@ -237,7 +242,6 @@ fn apply(t: *Tide, saved: Saved) Error!Report {
     @memset(t.places, queue.none);
     for (t.slots) |*s| s.live = false;
     t.freeAll();
-    var next_order = saved.next_order;
     for (saved.slots) |s| {
         const clock = mapped[s.clock] orelse {
             report.dropped_schedules += 1;
@@ -251,13 +255,11 @@ fn apply(t: *Tide, saved: Saved) Error!Report {
             report.dropped_schedules += 1;
             continue;
         };
-        const before = t.next_order;
+        // taken in the order it had, so equal ticks come due as they did
         t.next_order = s.order;
         _ = try t.take(clock, s.key, what, due);
-        t.next_order = before;
-        next_order = @max(next_order, s.order + 1);
     }
-    t.next_order = next_order;
+    t.next_order = saved.next_order;
     for (t.calendars) |*b| b.last = null;
     @memset(t.derived_last, null);
     try t.sync();
