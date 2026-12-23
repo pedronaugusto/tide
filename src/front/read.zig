@@ -71,6 +71,8 @@ const Cal = struct {
 
 const What = @FieldType(block.Derived, "what");
 
+const past_the_clock = "this schedule first comes due past what a clock counts";
+
 const Reader = struct {
     gpa: std.mem.Allocator,
     a: std.mem.Allocator,
@@ -282,9 +284,9 @@ const Reader = struct {
             _ = tide.schedule.firstDue(.{ .first = s.first, .every = e, .times = s.times, .policy = s.policy }, cal) catch |err| return r.problem(span, "{s}", .{switch (err) {
                 error.NoStep => "a schedule's step moves time: give `interval` at least 1",
                 error.NoTimes => "`times 0` never comes due: give at least 1, or leave `times` out for ever",
-                error.PastTheClock => "this schedule first comes due past what a clock counts",
+                error.PastTheClock => past_the_clock,
             }});
-        }
+        } else if (s.first > tide.schedule.max_tick) return r.problem(span, past_the_clock, .{});
         try r.schedules.append(r.a, s);
         try r.targets.append(r.a, target);
     }

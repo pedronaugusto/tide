@@ -18,6 +18,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A story that declares more than 32 `(clock)` facts is refused by the checker, at the first past them.
 - A tag of tide's that takes a number (`size`, `start`, `length`, `offset`, `interval`, `times`) takes a whole one, 0
   or more, and any other is refused where it is written; so is a schedule whose step is past what a clock counts.
+- A schedule of one time past what a clock counts is refused by the checker, as a recurrence's first is.
 
 ## [0.1.1] - 2026-12-20
 

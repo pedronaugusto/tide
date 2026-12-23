@@ -244,6 +244,7 @@ test "a schedule tide's runtime would refuse is refused by the checker, by the r
         .{ "[times 5]", "[times 0]", 19, 4, "`times 0` never comes due: give at least 1, or leave `times` out for ever" },
         .{ "[times 5]", "[times 5] [interval 0]", 19, 4, "a schedule's step moves time: give `interval` at least 1" },
         .{ "[times 5]", "[times 5] [interval 18446744073709551615]", 19, 4, "this schedule's step is past what a clock counts" },
+        .{ "[every week] [at sunday evening] [times 5]", "[at day 3000000000000000000]", 19, 4, "this schedule first comes due past what a clock counts" },
     };
     inline for (cases) |c| {
         const text = try replaced(school, c[0], c[1]);
