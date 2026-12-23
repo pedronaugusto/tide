@@ -46,7 +46,7 @@ pub const Recurrence = struct {
                 const into = at - begins;
                 const count = std.math.add(u64, c0, std.math.mul(u64, k, u.n) catch return null) catch return null;
                 const s = c.startOf(u.unit, count) orelse return null;
-                const e = c.startOf(u.unit, count +| 1) orelse return null;
+                const e = c.startOf(u.unit, std.math.add(u64, count, 1) catch return null) orelse return null;
                 const tick = s + @min(into, e - s - 1);
                 return std.math.sub(u64, tick, c.decl.start) catch null;
             },
@@ -115,6 +115,16 @@ test "every so many ticks, a number of times" {
     try expect.equal(@as(u64, 2), r.upTo(0, 15, null));
     try expect.equal(@as(u64, 0), r.upTo(0, 9, null));
     try expect.equal(@as(u64, 0), r.upTo(3, 1000, null));
+}
+
+test "an occurrence in the last unit a count holds is past what a clock counts" {
+    var c = try Calendar.init(std.testing.allocator, calendar.persona);
+    defer c.deinit(std.testing.allocator);
+    const last = std.math.maxInt(u64);
+    const each: Recurrence = .{ .first = 0, .every = .{ .units = .{ .calendar = 0, .unit = 0, .n = 1 } } };
+    try expect.equal(@as(?u64, null), each.occurrence(last, &c));
+    const far: Recurrence = .{ .first = 0, .every = .{ .units = .{ .calendar = 0, .unit = 0, .n = last } } };
+    try expect.equal(@as(?u64, null), far.occurrence(1, &c));
 }
 
 test "the same place in every month, however long the month" {
