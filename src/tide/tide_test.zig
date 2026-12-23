@@ -38,6 +38,8 @@ const schema: facts.Schema = .{ .scopes = &.{"world"}, .facts = &.{
 const Counted = struct {
     memory: facts.Memory,
     writes: [8]u32 = @splat(0),
+    /// A fact it refuses, as a store out of memory does.
+    refuses: ?facts.FactId = null,
 
     fn init() !Counted {
         return .{ .memory = try .init(gpa, schema) };
@@ -69,6 +71,7 @@ const Counted = struct {
         .set = struct {
             fn f(ptr: *anyopaque, fact: facts.FactId, v: facts.Value) facts.SetError!void {
                 const c: *Counted = @ptrCast(@alignCast(ptr)); // safe: made by `store` from a *Counted
+                if (c.refuses) |r| if (r.eql(fact)) return error.OutOfMemory;
                 c.writes[fact.raw()] += 1;
                 return c.memory.set(fact, v);
             }
@@ -244,6 +247,46 @@ test "a full buffer stops the clock where it is, and the rest comes due on the n
     try expect.equal(@as(u64, 100), t.now(clock));
 }
 
+test "what came due is returned beside a fact the store refused, and the next advance writes what was not" {
+    var s = try Counted.init();
+    defer s.deinit();
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world", .fact = time }}, .calendars = &.{persona}, .store = s.store() });
+    defer t.deinit();
+    try t.sync();
+    _ = try t.at(clock, 5, 1);
+    _ = try t.at(clock, 6, 2);
+    _ = try t.at(clock, 9, 3);
+    var buf: [1]Tide.Due = undefined;
+    // the buffer fills at Tuesday's afternoon, whose slot is written and whose weekday is refused
+    s.refuses = weekday;
+    const a = try t.advance(clock, 8, &buf);
+    try expect.equal(error.OutOfMemory, a.unwritten.?);
+    try expect.equal(@as(usize, 1), a.due.len);
+    try expect.equal(@as(u64, 1), a.due[0].key);
+    try expect.equal(@as(u64, 2), a.left);
+    try expect.equal(@as(u16, 2), s.of(slot));
+    try expect.equal(@as(u16, 0), s.of(weekday));
+    // on to Wednesday's morning, a slot written before Tuesday's afternoon was: it is written over the afternoon
+    s.refuses = null;
+    const b = try t.advance(clock, a.left, &buf);
+    try std.testing.expect(b.unwritten == null);
+    try expect.equal(@as(u64, 2), b.due[0].key);
+    try expect.equal(@as(u64, 0), b.left);
+    try expect.equal(@as(u16, 0), s.of(slot));
+    try expect.equal(@as(u16, 2), s.of(weekday));
+    // the clock's own fact, where the advance goes its whole way; no ticks more write it
+    s.refuses = time;
+    const c = try t.advance(clock, 1, &buf);
+    try expect.equal(error.OutOfMemory, c.unwritten.?);
+    try expect.equal(@as(u64, 3), c.due[0].key);
+    try expect.equal(@as(u64, 9), t.now(clock));
+    try expect.equal(@as(i64, 8), s.int(time));
+    s.refuses = null;
+    try std.testing.expect((try t.advance(clock, 0, &buf)).unwritten == null);
+    try expect.equal(@as(i64, 9), s.int(time));
+    try expect.equal(@as(u16, 1), s.of(slot));
+}
+
 test "two calendars on one clock: a moon beside the week" {
     var s = try Counted.init();
     defer s.deinit();
@@ -325,6 +368,28 @@ test "a restore to an earlier moment replays what comes due exactly as the first
         try expect.equal(x.at, y.at);
         try expect.equal(x.count, y.count);
     }
+}
+
+test "a restore whose facts the store refused reports it, and is at the saved moment" {
+    var s = try Counted.init();
+    defer s.deinit();
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world", .fact = time }}, .calendars = &.{persona}, .store = s.store() });
+    defer t.deinit();
+    _ = try t.at(clock, 5, 1);
+    var buf: [4]Tide.Due = undefined;
+    _ = try t.advance(clock, 2, &buf);
+    const saved = try snapshot.write(&t, gpa);
+    defer gpa.free(saved);
+    _ = try t.advance(clock, 8, &buf);
+    s.refuses = day;
+    try expect.equal(snapshot.Report{ .unwritten = error.OutOfMemory }, try snapshot.restore(&t, saved));
+    try expect.equal(@as(u64, 2), t.now(clock));
+    try expect.equal(@as(i64, 2), s.int(day));
+    s.refuses = null;
+    try t.sync();
+    try expect.equal(@as(i64, 0), s.int(day));
+    try expect.equal(@as(u16, 2), s.of(slot));
+    try expect.equal(@as(usize, 1), (try t.advance(clock, 3, &buf)).due.len);
 }
 
 test "a restore matches clocks by name and reports what no longer fits" {

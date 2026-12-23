@@ -8,6 +8,7 @@ const riverrun = @import("riverrun-compiler");
 const runtime = @import("riverrun");
 const tide = @import("tide");
 const vocabulary = @import("vocabulary.zig");
+const running = @import("running.zig").running;
 const shakedown = @import("shakedown");
 const tools = @import("riverrun-tools");
 
@@ -280,6 +281,54 @@ test "a story holds as many clocks as tide keeps, and one more is refused where 
     var over = try build(more);
     defer over.deinit();
     try over.only(2 + tide.block.max_clocks, 3, "a story holds at most 32 clocks");
+}
+
+/// A story's facts whose store refuses every write once `refuses` is set, as one out of memory does.
+const Refusing = struct {
+    memory: runtime.facts.Memory,
+    vtable: runtime.facts.Store.VTable = undefined,
+    refuses: bool = false,
+
+    fn store(r: *Refusing) runtime.facts.Store {
+        const held = r.memory.store();
+        r.vtable = held.vtable.*;
+        r.vtable.set = set;
+        return .{ .ptr = held.ptr, .vtable = &r.vtable };
+    }
+
+    fn set(ptr: *anyopaque, fact: runtime.facts.FactId, v: runtime.facts.Value) runtime.facts.SetError!void {
+        const memory: *runtime.facts.Memory = @ptrCast(@alignCast(ptr)); // safe: made by `store` from the memory's own
+        const r: *Refusing = @fieldParentPtr("memory", memory);
+        if (r.refuses) return error.OutOfMemory;
+        return memory.set(fact, v);
+    }
+};
+
+test "a play is told what came due before it stops on a fact that is not written" {
+    var b = try build(school);
+    defer b.deinit();
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    const words: runtime.story.Strings = try .init(b.compiled.?.words, .{});
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var held: Refusing = .{ .memory = try .init(gpa, try s.schema(arena.allocator())) };
+    defer held.memory.deinit();
+    const owners: [runtime.facts.max_scopes]u64 = @splat(0);
+    var told: riverrun.Running.Told = .{ .arena = arena.allocator() };
+    const state = (try running.start(gpa, .{
+        .story = &s,
+        .words = &words,
+        .store = held.store(),
+        .host = &runtime.run.Host.none,
+        .owners = &owners,
+        .stand_in = undefined, // tide asks the play for no thing of the game's
+    }, &told)).?;
+    defer running.stop(gpa, state);
+    held.refuses = true;
+    try expect.failure(error.Stopped, running.advance.?(state, s.factNamed("turn").?, 27, &told));
+    try std.testing.expectEqualStrings("tide could not write the calendar's facts (OutOfMemory)", told.stopped.?);
+    try expect.equal(@as(usize, 1), told.news.items.len);
+    try std.testing.expectEqualStrings("ramen", told.news.items[0].name);
 }
 
 test "a schedule needs a calendar to mean" {

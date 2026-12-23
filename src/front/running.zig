@@ -85,6 +85,7 @@ fn advance(state: *anyopaque, clock: facts.FactId, by: u64, told: *river.Running
                 try told.arena.print("at {s} {d}", .{ name, d.at });
             try told.say(.{ .what = "due", .name = st.story.section(section).name, .words = &.{when}, .section = section });
         }
+        if (moved.unwritten) |e| return told.stop("tide could not write the calendar's facts ({t})", .{e});
         if (moved.left == 0) return true;
         left = moved.left;
     }

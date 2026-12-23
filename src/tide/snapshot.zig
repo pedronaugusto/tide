@@ -25,6 +25,7 @@
 //! Little-endian throughout.
 
 const std = @import("std");
+const facts = @import("riverrun").facts;
 const Tide = @import("Tide.zig");
 const schedule = @import("schedule.zig");
 const queue = @import("queue.zig");
@@ -50,6 +51,9 @@ pub const Report = struct {
     missing_clocks: u32 = 0,
     /// Schedules on a dropped clock, or in a calendar's units that no longer fit.
     dropped_schedules: u32 = 0,
+    /// Why the store refused a fact, null when every fact was written. Tide is at the saved moment all the same;
+    /// `Tide.sync` writes its facts again.
+    unwritten: ?facts.SetError = null,
 };
 
 pub fn write(t: *const Tide, gpa: std.mem.Allocator) error{OutOfMemory}![]u8 {
@@ -143,7 +147,8 @@ const Saved = struct {
     }
 };
 
-/// Puts tide back at the saved moment, and writes its facts from it.
+/// Puts tide back at the saved moment, and writes its facts from it. An error is given before anything changes: a
+/// fact the store refuses is told in the report.
 pub fn restore(t: *Tide, bytes: []const u8) Error!Report {
     var r: Reader = .{ .bytes = bytes };
     var saved = try read(t, &r);
@@ -262,7 +267,9 @@ fn apply(t: *Tide, saved: Saved) Error!Report {
     t.next_order = saved.next_order;
     for (t.calendars) |*b| b.last = null;
     @memset(t.derived_last, null);
-    try t.sync();
+    t.sync() catch |e| {
+        report.unwritten = e;
+    };
     return report;
 }
 

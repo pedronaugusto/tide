@@ -4,8 +4,20 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Breaking
+
+- `advance` and `elapse` give what came due when the store refuses a fact: `Advanced.unwritten` is why, null when every
+  fact was written, where the call returned the error alone. An error is given before the clock moves. Read
+  `unwritten` where the error was caught; the clock's next advance, or `sync`, writes what was not.
+- `snapshot.restore` tells a fact the store refuses in `Report.unwritten`, tide at the saved moment, where it returned
+  the error alone. An error is given before anything changes.
+- `sync` returns `facts.SetError`, the store's errors alone.
+
 ### Fixed
 
+- A calendar's facts written in part, the store refusing one, are all written the next time, one back at an earlier
+  value among them.
+- `riverrun play` tells the scenes that came due before it stops on a fact that is not written.
 - `Tide.init` that refuses a calendar, or runs out of memory, frees what it had made and returns the error.
 - A calendar's cycle may stand above the unit it goes round: the calendar and its schedules are kept the same.
 - A story's unit may have as many sizes as a calendar takes, 4,800, a four-hundred-year cycle of months: the block

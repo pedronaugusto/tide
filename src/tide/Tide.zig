@@ -132,6 +132,10 @@ pub const Advanced = struct {
     due: []const Due,
     /// Ticks not yet advanced because the buffer filled: advance by them again to go on.
     left: u64,
+    /// Why the store refused a fact, null when every fact that changed was written. The clock has moved and `due` is
+    /// what came due all the same; that fact and those after it keep what they held until the clock's next advance,
+    /// by 0 ticks too, or `sync` writes them.
+    unwritten: ?facts.SetError = null,
 };
 
 pub const Clock = struct {
@@ -411,7 +415,8 @@ fn release(t: *Tide, slot: u32) void {
 // ---------------------------------------------------------------- moving time
 
 /// Moves `clock` on by `ticks`, returning what came due on the way in time order. If `out` fills, the clock
-/// stops where it is and `left` says how far it still has to go.
+/// stops where it is and `left` says how far it still has to go. An error is given before anything moves: a fact the
+/// store refuses is told in `unwritten`, beside what came due.
 pub fn advance(t: *Tide, clock: ClockId, ticks: u64, out: []Due) Error!Advanced {
     try t.clockOk(clock);
     const c = &t.clocks[clock.raw()];
@@ -422,16 +427,20 @@ pub fn advance(t: *Tide, clock: ClockId, ticks: u64, out: []Due) Error!Advanced 
         if (e.at > target) break;
         if (n == out.len) {
             c.now = @max(c.now, e.at);
-            try t.write(clock, false);
-            return .{ .due = out[0..n], .left = target - c.now };
+            return .{ .due = out[0..n], .left = target - c.now, .unwritten = t.refusal(clock) };
         }
         c.now = @max(c.now, e.at);
         out[n] = t.pop(clock, target);
         n += 1;
     }
     c.now = target;
-    try t.write(clock, false);
-    return .{ .due = out[0..n], .left = 0 };
+    return .{ .due = out[0..n], .left = 0, .unwritten = t.refusal(clock) };
+}
+
+// Writes the facts that changed with `clock`, and gives why the store refused one, if it did.
+fn refusal(t: *Tide, clock: ClockId) ?facts.SetError {
+    t.write(clock, false) catch |e| return e;
+    return null;
 }
 
 /// Moves `clock` on by the host's elapsed time, at its rate.
@@ -467,13 +476,14 @@ fn pop(t: *Tide, clock: ClockId, target: u64) Due {
 
 // ---------------------------------------------------------------- facts
 
-/// Writes every fact tide keeps, whether it changed or not: after the host loads, or makes a new store.
-pub fn sync(t: *Tide) Error!void {
+/// Writes every fact tide keeps, whether it changed or not: after the host loads, or makes a new store. It stops at
+/// the first the store refuses: called again, it writes them all.
+pub fn sync(t: *Tide) facts.SetError!void {
     for (t.clocks, 0..) |_, i| try t.write(.fromRaw(@intCast(i)), true); // safe: max_clocks
 }
 
 // The facts that read `clock`: the clock's own, its calendars', and the derived facts over it.
-fn write(t: *Tide, clock: ClockId, force: bool) Error!void {
+fn write(t: *Tide, clock: ClockId, force: bool) facts.SetError!void {
     const store = t.store orelse return;
     const c = &t.clocks[clock.raw()];
     if (c.fact) |f| if (force or c.written != c.now) {
@@ -490,7 +500,9 @@ fn write(t: *Tide, clock: ClockId, force: bool) Error!void {
     }
 }
 
-fn writeCalendar(store: facts.Store, b: *Bound, tick: u64, force: bool) Error!void {
+fn writeCalendar(store: facts.Store, b: *Bound, tick: u64, force: bool) facts.SetError!void {
+    // written in part, its facts hold no one moment, so the next write compares with none and writes each
+    errdefer b.last = null;
     const m = b.calendar.moment(tick);
     const old = b.last;
     const decl = b.calendar.decl;

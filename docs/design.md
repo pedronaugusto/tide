@@ -69,7 +69,8 @@ change:
   many it stands for.
 - `advance` returns what came due in time order, into the host's buffer. If the buffer fills, the clock stops where
   it is and the call says how far it still has to go; the host advances again by that, so the result is the same
-  as one call with room enough.
+  as one call with room enough. A fact the store refuses is told beside what came due, never in its place: the clock
+  has moved, and its next advance, or `sync`, writes what was not.
 
 What came due is the host's to record as facts. Nothing reads tide directly: riverrun and cairn read its facts, and
 cairn indexes its own timed conditions by the clock facts' values, so neither depends on tide nor tide on them.
@@ -78,8 +79,8 @@ cairn indexes its own timed conditions by the clock facts' values, so neither de
 
 A snapshot is tide's own bytes: every clock's tick, rate, pause and carried fraction, and every schedule with its
 order and a recurrence's next occurrence. Clocks and calendars are matched by name, and what no longer matches is
-reported. A restore replaces every schedule with the saved ones and writes the facts back, so a restore to an
-earlier moment comes due exactly as the first time.
+reported, as is a fact the store refuses. A restore replaces every schedule with the saved ones and writes the facts
+back, so a restore to an earlier moment comes due exactly as the first time.
 
 Schedules are not facts because facts are a story's fixed declarations and schedules come and go; a clock's tick is
 both, a fact the story reads and a value the snapshot keeps, and a restore writes the fact from the snapshot.
