@@ -135,7 +135,8 @@ pub const Calendar = struct {
         return std.math.sub(u64, at, c.decl.start) catch null;
     }
 
-    /// The first tick at or after `from` where every condition holds, stepping by the finest unit they name.
+    /// The first tick at or after `from` where every condition holds: `from` itself where they hold there, else
+    /// where a later one of the finest unit they name begins.
     pub fn next(c: *const Calendar, from: u64, wants: []const Want) error{NoSuchTime}!u64 {
         if (wants.len == 0) return error.NoSuchTime;
         var level: usize = max_units;
@@ -143,12 +144,15 @@ pub const Calendar = struct {
             .place => |u| u,
             .cycle => |j| c.decl.cycles[j].unit,
         });
-        var count = c.moment(from).counts[level];
-        if ((c.tickOf(level, count) orelse 0) < from) count += 1;
+        const here = c.moment(from);
+        if (holds(here, wants)) return from;
+        // what holds is the same all through one of the finest unit, so the next place to look is where the one
+        // after begins, which is past `from` however long ago this one began
+        var count = here.counts[level];
         for (0..max_search) |_| {
+            count = std.math.add(u64, count, 1) catch return error.NoSuchTime;
             const tick = c.tickOf(level, count) orelse return error.NoSuchTime;
             if (holds(c.moment(tick), wants)) return tick;
-            count += 1;
         }
         return error.NoSuchTime;
     }
@@ -278,6 +282,19 @@ test "the next Sunday evening, from anywhere in the week" {
     try expect.equal(@as(u64, 6 * 4 + 3), try c.next(0, &sunday_evening));
     try expect.equal(@as(u64, 6 * 4 + 3), try c.next(6 * 4 + 3, &sunday_evening));
     try expect.equal(@as(u64, 13 * 4 + 3), try c.next(6 * 4 + 4, &sunday_evening));
+}
+
+test "the next time is found from the middle of a unit, one the clock's zero falls in too" {
+    var decl = persona;
+    decl.start = 2;
+    var c = try Calendar.init(std.testing.allocator, decl);
+    defer c.deinit(std.testing.allocator);
+    // tick 0 is Monday's afternoon: Monday holds already, Wednesday begins two slots and a day on
+    try expect.equal(@as(u64, 0), try c.next(0, &.{.{ .what = .{ .cycle = 0 }, .value = 0 }}));
+    try expect.equal(@as(u64, 2 * 4 - 2), try c.next(0, &.{.{ .what = .{ .cycle = 0 }, .value = 2 }}));
+    // from Wednesday's noon it is Wednesday still, and Monday is the next one
+    try expect.equal(@as(u64, 2 * 4 - 1), try c.next(2 * 4 - 1, &.{.{ .what = .{ .cycle = 0 }, .value = 2 }}));
+    try expect.equal(@as(u64, 7 * 4 - 2), try c.next(2 * 4 - 1, &.{.{ .what = .{ .cycle = 0 }, .value = 0 }}));
 }
 
 test "a calendar that does not hold together is refused" {

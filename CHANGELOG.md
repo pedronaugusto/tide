@@ -10,6 +10,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A calendar's cycle may stand above the unit it goes round: the calendar and its schedules are kept the same.
 - A story's unit may have as many sizes as a calendar takes, 4,800, a four-hundred-year cycle of months: the block
   holds them all.
+- `Calendar.next` finds the first tick at or after `from` where every place holds, `from` itself in the middle of a
+  unit among them, and from tick 0 where the calendar's `start` falls inside a unit: `[start 2]` with `[at sunday]`.
 
 ## [0.1.1] - 2026-12-20
 

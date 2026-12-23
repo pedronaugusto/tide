@@ -159,6 +159,23 @@ test "a cycle stands above or below the unit it goes round, and the calendar is 
     try expect.equal(@as(u64, 27), a.due[0].at);
 }
 
+test "a story that starts in the middle of a day finds its times from there" {
+    const started = try replaced(school, "[clock turn]", "[clock turn] [start 2]");
+    defer gpa.free(started);
+    const text = try replaced(started, "[at sunday evening]", "[at sunday]");
+    defer gpa.free(text);
+    var b = try build(text);
+    defer b.deinit();
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var t = try tide.fromStory(gpa, &s, null, .{});
+    defer t.deinit();
+    var due: [8]tide.Due = undefined;
+    const a = try t.advance(t.clockNamed("turn").?, 27, &due);
+    try expect.equal(@as(usize, 1), a.due.len);
+    try expect.equal(@as(u64, 6 * 4 - 2), a.due[0].at);
+}
+
 test "a time misnamed is refused by tide's judge, where its value is written" {
     const cases = .{
         .{ "at sunday evening", "at sundy evening", 20, 20, "`sundy` is not a place or a count of `school`" },
