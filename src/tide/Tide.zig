@@ -197,16 +197,13 @@ pub fn init(gpa: std.mem.Allocator, options: Options) Error!Tide {
         .free_len = 0,
     };
     errdefer t.deinit();
+    // each clock and calendar holds nothing until its own is made, so `deinit` frees what was made and no more
     t.clocks = try gpa.alloc(Clock, options.clocks.len);
-    for (t.clocks, options.clocks, 0..) |*c, d, i| {
-        errdefer for (t.clocks[0..i]) |*done| done.queue.deinit(gpa);
-        c.* = .{ .name = d.name, .fact = d.fact, .meter = .{ .rate = d.rate }, .queue = try .init(gpa, options.room) };
-    }
+    for (t.clocks, options.clocks) |*c, d| c.* = .{ .name = d.name, .fact = d.fact, .meter = .{ .rate = d.rate }, .queue = .{ .items = &.{} } };
+    for (t.clocks) |*c| c.queue = try .init(gpa, options.room);
     t.calendars = try gpa.alloc(Bound, options.calendars.len);
-    for (t.calendars, options.calendars, 0..) |*b, d, i| {
-        errdefer for (t.calendars[0..i]) |*done| done.calendar.deinit(gpa);
-        b.* = .{ .clock = d.clock, .calendar = try .init(gpa, d.decl), .binding = d.binding };
-    }
+    for (t.calendars, options.calendars) |*b, d| b.* = .{ .clock = d.clock, .calendar = .{ .decl = d.decl, .sums = @splat(&.{}) }, .binding = d.binding };
+    for (t.calendars, options.calendars) |*b, d| b.calendar = try .init(gpa, d.decl);
     t.derived_last = try gpa.alloc(?i64, options.derived.len);
     @memset(t.derived_last, null);
     try t.validateDerived();

@@ -367,6 +367,19 @@ test "every bound is a named error, and a refused snapshot changes nothing" {
     try expect.equal(@as(u64, 10), t.now(clock));
 }
 
+test "a tide refused at any step, or out of memory, frees what it had made" {
+    const flat: Tide.CalendarDecl = .{ .clock = clock, .decl = .{ .name = "flat", .units = &.{.{ .name = "day", .size = .{ .fixed = 0 } }} } };
+    try expect.failure(error.EmptySize, Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{flat} }));
+    try expect.failure(error.EmptySize, Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{ persona, flat } }));
+    try std.testing.checkAllAllocationFailures(gpa, struct {
+        fn made(a: std.mem.Allocator) !void {
+            const tides: Tide.CalendarDecl = .{ .clock = .fromRaw(1), .decl = .{ .name = "tides", .units = &.{.{ .name = "turn", .size = .{ .cycle = &.{ 6, 7 } } }} } };
+            var t = try Tide.init(a, .{ .clocks = &.{ .{ .name = "world" }, .{ .name = "sea" } }, .calendars = &.{ persona, tides }, .room = 4 });
+            t.deinit();
+        }
+    }.made, .{});
+}
+
 test "cancelled schedules never come due, and their room is taken again" {
     var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .room = 1 });
     defer t.deinit();
