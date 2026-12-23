@@ -39,7 +39,13 @@ pub const Read = struct {
 pub fn read(gpa: std.mem.Allocator, arena: std.mem.Allocator, checked: *const check.Checked) error{OutOfMemory}!Read {
     var r: Reader = .{ .gpa = gpa, .a = arena, .checked = checked };
     defer for (r.cals.items) |*c| if (c.calendar) |*cal| cal.deinit(gpa);
-    for (checked.facts, 0..) |f, i| if (f.clock) try r.clocks.append(arena, @intCast(i)); // safe: facts are at most 4096
+    for (checked.facts, 0..) |f, i| if (f.clock) {
+        if (r.clocks.items.len == block.max_clocks) {
+            try r.problem(f.span, "a story holds at most {d} clocks", .{block.max_clocks});
+            break;
+        }
+        try r.clocks.append(arena, @intCast(i)); // safe: facts are at most 4096
+    };
     for (checked.sections, 0..) |s, i| if (written.isCalendar(s)) try r.calendarOf(sym.idOf(sym.SectionId, i));
     for (r.cals.items, 0..) |_, i| try r.derivedOf(@intCast(i)); // safe: at most max_calendars
     for (checked.sections, 0..) |s, i| {

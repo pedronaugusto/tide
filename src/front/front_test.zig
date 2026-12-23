@@ -234,6 +234,33 @@ test "a schedule tide's runtime would refuse is refused by the checker, by the r
     }
 }
 
+/// A story that declares `count` clocks, on `gpa`.
+fn clocks(count: usize) ![]u8 {
+    var text: std.ArrayList(u8) = .empty;
+    errdefer text.deinit(gpa);
+    try text.appendSlice(gpa, "facts:\n");
+    for (0..count) |i| try text.print(gpa, "  c{d}: int   (clock)\n", .{i});
+    try text.appendSlice(gpa, "== a\n-> end\n");
+    return text.toOwnedSlice(gpa);
+}
+
+test "a story holds as many clocks as tide keeps, and one more is refused where it is declared" {
+    const most = try clocks(tide.block.max_clocks);
+    defer gpa.free(most);
+    var b = try build(most);
+    defer b.deinit();
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var t = try tide.fromStory(gpa, &s, null, .{});
+    defer t.deinit();
+    try expect.equal(@as(usize, tide.block.max_clocks), t.clocks.len);
+    const more = try clocks(tide.block.max_clocks + 1);
+    defer gpa.free(more);
+    var over = try build(more);
+    defer over.deinit();
+    try over.only(2 + tide.block.max_clocks, 3, "a story holds at most 32 clocks");
+}
+
 test "a schedule needs a calendar to mean" {
     var none = try build("== bus\n  [at day 3]\n-> end\n");
     defer none.deinit();

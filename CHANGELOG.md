@@ -15,6 +15,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A snapshot whose orders no tide gave, a slot's not below the next, or the next past what a tide counts, is
   `BadSnapshot`, and changes nothing.
 - A recurrence in a calendar's units whose next occurrence no count holds comes due no more.
+- A story that declares more than 32 `(clock)` facts is refused by the checker, at the first past them.
 
 ## [0.1.1] - 2026-12-20
 
