@@ -8,6 +8,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - `Tide.init` that refuses a calendar, or runs out of memory, frees what it had made and returns the error.
 - A calendar's cycle may stand above the unit it goes round: the calendar and its schedules are kept the same.
+- A story's unit may have as many sizes as a calendar takes, 4,800, a four-hundred-year cycle of months: the block
+  holds them all.
 
 ## [0.1.1] - 2026-12-20
 

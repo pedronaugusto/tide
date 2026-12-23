@@ -324,6 +324,7 @@ fn describe(err: tide.calendar.Error) []const u8 {
     return switch (err) {
         error.EmptyName => "a unit or cycle has no name",
         error.EmptySize => "a unit has a size of zero",
+        error.TooManySizes => "a unit has more sizes than a calendar takes",
         error.NamesDoNotFit => "a unit's names are not one for each of its places in the next unit, or a cycle's for each of its length",
         error.BadCycle => "a cycle is of length zero, or starts past its end",
         error.CalendarTooLarge => "its sizes overflow what a clock counts",

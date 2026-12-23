@@ -28,7 +28,8 @@ pub const max_clocks = 32;
 pub const max_calendars = 16;
 pub const max_derived = 256;
 pub const max_schedules = 1 << 16;
-pub const max_sizes = 4096;
+/// As a calendar holds them: a calendar that holds together is written and read whole.
+pub const max_sizes = calendar.max_sizes;
 
 pub const Error = error{
     /// The bytes are not a block this reader wrote: cut short, too long, a count past its bound, an unknown tag.

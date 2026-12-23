@@ -251,6 +251,33 @@ test "a place without names is a number, kept in an int" {
     try expect.equal(@as(i64, 23), memory.get(s.factNamed("hour").?).int);
 }
 
+/// A story whose months repeat over `sizes` sizes, on `gpa`.
+fn almanac(sizes: usize) ![]u8 {
+    var text: std.ArrayList(u8) = .empty;
+    errdefer text.deinit(gpa);
+    try text.appendSlice(gpa, "facts:\n  tick: int   (clock)\n== almanac (calendar)\n  [clock tick]\n= day\n  [size 1] [count day]\n= month\n  [size 2");
+    for (1..sizes) |_| try text.appendSlice(gpa, ", 2");
+    try text.appendSlice(gpa, "]\n== fair\n  [at day 3]\n-> end\n");
+    return text.toOwnedSlice(gpa);
+}
+
+test "a unit of as many sizes as a calendar takes is compiled and loaded; one more is refused by the checker" {
+    const most = try almanac(tide.calendar.max_sizes);
+    defer gpa.free(most);
+    var b = try build(most);
+    defer b.deinit();
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var t = try tide.fromStory(gpa, &s, null, .{});
+    defer t.deinit();
+    try expect.equal(@as(usize, tide.calendar.max_sizes), t.calendar(t.calendarNamed("almanac").?).decl.units[1].size.cycle.len);
+    const more = try almanac(tide.calendar.max_sizes + 1);
+    defer gpa.free(more);
+    var over = try build(more);
+    defer over.deinit();
+    try over.only(3, 4, "the calendar does not hold together: a unit has more sizes than a calendar takes");
+}
+
 test "a story without its block, or with a damaged one, is refused before anything is kept" {
     var b = try build(school);
     defer b.deinit();
