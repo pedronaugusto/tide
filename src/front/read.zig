@@ -115,11 +115,12 @@ const Reader = struct {
         var units: std.ArrayList(block.Unit) = .empty;
         var cycles: std.ArrayList(block.Cycle) = .empty;
         var whole = true;
+        // the units first: a cycle may stand above the unit it goes round
+        for (s.parts) |p| if (written.what(p.node) == .unit) {
+            if (units.items.len == tide.calendar.max_units) return r.problem(p.node.name.span, "a calendar holds at most {d} units", .{tide.calendar.max_units});
+            try units.append(r.a, try r.unitOf(id, p));
+        };
         for (s.parts) |p| switch (written.what(p.node)) {
-            .unit => {
-                if (units.items.len == tide.calendar.max_units) return r.problem(p.node.name.span, "a calendar holds at most {d} units", .{tide.calendar.max_units});
-                try units.append(r.a, try r.unitOf(id, p));
-            },
             .cycle => {
                 if (cycles.items.len == tide.calendar.max_cycles) return r.problem(p.node.name.span, "a calendar holds at most {d} cycles", .{tide.calendar.max_cycles});
                 const y = try r.cycleOf(id, p, units.items) orelse {
@@ -128,7 +129,7 @@ const Reader = struct {
                 };
                 try cycles.append(r.a, y);
             },
-            .derived => {},
+            .unit, .derived => {},
             .other => {
                 try r.problem(p.node.name.span, "a calendar's part is a unit (`size`), a cycle (`cycle`) or a time fact it keeps (`until`, `since`, `drift`)", .{});
                 whole = false;

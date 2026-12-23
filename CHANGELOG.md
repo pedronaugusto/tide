@@ -7,6 +7,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 ### Fixed
 
 - `Tide.init` that refuses a calendar, or runs out of memory, frees what it had made and returns the error.
+- A calendar's cycle may stand above the unit it goes round: the calendar and its schedules are kept the same.
 
 ## [0.1.1] - 2026-12-20
 

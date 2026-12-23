@@ -139,6 +139,26 @@ test "a calendar in the story is compiled, loaded and kept: Sunday evening comes
     try expect.equal(@as(usize, 5), total);
 }
 
+test "a cycle stands above or below the unit it goes round, and the calendar is the same" {
+    const week = "= week\n  [cycle day] [place weekday] [names monday, tuesday, wednesday, thursday, friday, saturday, sunday]\n";
+    const without = try replaced(school, week, "");
+    defer gpa.free(without);
+    const text = try replaced(without, "= day\n", week ++ "= day\n");
+    defer gpa.free(text);
+    var b = try build(text);
+    defer b.deinit();
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var t = try tide.fromStory(gpa, &s, null, .{});
+    defer t.deinit();
+    try std.testing.expect(t.calendarNamed("school") != null);
+    var due: [8]tide.Due = undefined;
+    const a = try t.advance(t.clockNamed("turn").?, 27, &due);
+    try expect.equal(@as(usize, 1), a.due.len);
+    try expect.equal(@as(u64, s.sectionNamed("ramen").?.raw()), a.due[0].key);
+    try expect.equal(@as(u64, 27), a.due[0].at);
+}
+
 test "a time misnamed is refused by tide's judge, where its value is written" {
     const cases = .{
         .{ "at sunday evening", "at sundy evening", 20, 20, "`sundy` is not a place or a count of `school`" },
