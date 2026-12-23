@@ -138,12 +138,12 @@ facts (time):
   tick at or after the count's start where every place holds. A schedule is one instant (`at`) or a recurrence
   (`every` a unit or cycle, from `at` where it is given, `interval`, `times`, `policy each|once`); `calendar name`
   says which where a story has several, else the calendar its `at` names.
-- **Checked inside riverrun's check.** Each of tide's tags is judged where it stands (`Schema.Value.judge`): an
-  instant against its calendar, `every` and `cycle` against its units, `clock` and `drift` against the story's
-  `(clock)` facts, so `[at sundy evening]` fails with its file and line. What only the whole shows (a calendar that
-  does not hold together, a time it never reaches, a schedule with no calendar to mean) is tide's check, a pass of
-  riverrun's checker. Both report through riverrun's diagnostics, so `addStory` prints them as riverrun's own; the
-  compile pass meets none of them, and would refuse the story where it is written if it did.
+- **Checked inside riverrun's check.** Each of tide's tags is judged where it stands (`Schema.Value.judge`): an instant
+  against its calendar, `every` and `cycle` against its units, `clock` and `drift` against the story's `(clock)` facts,
+  a number as a whole one, 0 or more, so `[at sundy evening]` fails with its file and line. What only the whole shows
+  (a calendar that does not hold together, a time it never reaches, a schedule with no calendar to mean) is tide's
+  check, a pass of riverrun's checker. Both report through riverrun's diagnostics, so `addStory` prints them as
+  riverrun's own; the compile pass meets none of them, and would refuse the story where it is written if it did.
 - **No builtins:** a clock is a `(clock)` fact, so `since()` and comparisons are riverrun's and cairn's own.
 - **In a game's build,** as riverrun's design has every package: the vocabulary lists `tide.package`, and the
   build hands `addStory` tide's compiler side, `tide.compiler(b.dependency("tide", riverrun.building(b)))`, as

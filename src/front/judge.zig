@@ -13,6 +13,11 @@ const Checker = check.Checker;
 const Tagged = check.Schema.Tagged;
 const Error = Checker.Error;
 
+/// `size 31, 28`, `offset 3`, `times 5`: whole numbers, 0 or more, as tide counts everything.
+pub fn whole(c: *Checker, t: Tagged) Error!void {
+    for (t.tag.values, 0..) |v, i| if (written.number(v) == null) try c.err(t.tag.at(i), "`{s}` takes a whole number, 0 or more: `{s}` is not one", .{ t.tag.key.text, v });
+}
+
 /// `clock turn`, `drift ship`: a `(clock)` fact.
 pub fn clock(c: *Checker, t: Tagged) Error!void {
     const name = written.only(t.tag);

@@ -41,10 +41,10 @@ const calendar_schema: Schema = .{
     .keys = &.{
         // the calendar: the `(clock)` fact it reads, where the clock's zero falls in it, and the scope its facts keep
         .{ .name = "clock", .on = section, .value = .{ .judge = judge.clock } },
-        .{ .name = "start", .on = section, .value = .number },
+        .{ .name = "start", .on = section, .value = .{ .judge = judge.whole } },
         .{ .name = "scope", .on = section, .value = .word },
         // a unit: its size in the unit before (ticks for the first), several for sizes that repeat in turn
-        .{ .name = "size", .on = part, .value = .number, .count = .many },
+        .{ .name = "size", .on = part, .value = .{ .judge = judge.whole }, .count = .many },
         // the fact that keeps a unit's place in the next, or a cycle's, and the names of its places
         .{ .name = "place", .on = part, .value = .word },
         .{ .name = "names", .on = part, .value = .word, .count = .many },
@@ -52,8 +52,8 @@ const calendar_schema: Schema = .{
         .{ .name = "count", .on = part, .value = .word },
         // a cycle round a unit: a week of days
         .{ .name = "cycle", .on = part, .value = .{ .judge = judge.cycle } },
-        .{ .name = "length", .on = part, .value = .number },
-        .{ .name = "offset", .on = part, .value = .number },
+        .{ .name = "length", .on = part, .value = .{ .judge = judge.whole } },
+        .{ .name = "offset", .on = part, .value = .{ .judge = judge.whole } },
         // a time fact the calendar keeps, named by the part: until or since an instant, or one clock's drift
         .{ .name = "until", .on = part, .value = .{ .judge = judge.instant }, .count = .many },
         .{ .name = "since", .on = part, .value = .{ .judge = judge.instant }, .count = .many },
@@ -71,8 +71,8 @@ pub const kind: riverrun.check.Kind = .{ .name = "calendar", .schema = &calendar
 pub const keys = [_]Key{
     .{ .name = "at", .on = anywhere, .value = .{ .judge = judge.at }, .count = .many, .interrupts = true },
     .{ .name = "every", .on = anywhere, .value = .{ .judge = judge.every }, .interrupts = true },
-    .{ .name = "interval", .on = anywhere, .value = .number },
-    .{ .name = "times", .on = anywhere, .value = .number },
+    .{ .name = "interval", .on = anywhere, .value = .{ .judge = judge.whole } },
+    .{ .name = "times", .on = anywhere, .value = .{ .judge = judge.whole } },
     .{ .name = "policy", .on = anywhere, .value = .{ .words = &.{ "each", "once" } } },
     .{ .name = "calendar", .on = anywhere, .value = .{ .judge = judge.calendar } },
 };

@@ -16,6 +16,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `BadSnapshot`, and changes nothing.
 - A recurrence in a calendar's units whose next occurrence no count holds comes due no more.
 - A story that declares more than 32 `(clock)` facts is refused by the checker, at the first past them.
+- A tag of tide's that takes a number (`size`, `start`, `length`, `offset`, `interval`, `times`) takes a whole one, 0
+  or more, and any other is refused where it is written; so is a schedule whose step is past what a clock counts.
 
 ## [0.1.1] - 2026-12-20
 

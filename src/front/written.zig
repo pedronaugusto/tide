@@ -44,7 +44,9 @@ pub fn only(t: *const ast.Tag) []const u8 {
     return if (t.values.len > 0) t.values[0] else "";
 }
 
+/// A whole number, its digits alone; null for anything else, and for one past a u64.
 pub fn number(s: []const u8) ?u64 {
+    for (s) |ch| if (!std.ascii.isDigit(ch)) return null;
     return std.fmt.parseInt(u64, s, 10) catch null;
 }
 

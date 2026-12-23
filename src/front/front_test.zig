@@ -194,10 +194,29 @@ test "a time misnamed is refused by tide's judge, where its value is written" {
     }
 }
 
+test "a tag that takes a whole number is refused any other, where its value is written" {
+    const cases = .{
+        .{ "[times 5]", "[times 2.5]", 20, 43, "`times` takes a whole number, 0 or more: `2.5` is not one" },
+        .{ "[times 5]", "[times -1]", 20, 43, "`times` takes a whole number, 0 or more: `-1` is not one" },
+        .{ "[times 5]", "[times 5] [interval 1.5]", 20, 56, "`interval` takes a whole number, 0 or more: `1.5` is not one" },
+        .{ "[cycle day]", "[cycle day] [offset -1]", 15, 23, "`offset` takes a whole number, 0 or more: `-1` is not one" },
+        .{ "[clock turn]", "[clock turn] [start 2.5]", 9, 23, "`start` takes a whole number, 0 or more: `2.5` is not one" },
+        .{ "[size 4]", "[size 4.5]", 13, 9, "`size` takes a whole number, 0 or more: `4.5` is not one" },
+    };
+    inline for (cases) |c| {
+        const text = try replaced(school, c[0], c[1]);
+        defer gpa.free(text);
+        var b = try build(text);
+        defer b.deinit();
+        try b.only(c[2], c[3], c[4]);
+    }
+}
+
 test "what only the whole calendar shows is said by tide's check, at its place" {
     const cases = .{
         .{ "[size 4]", "[size 5]", 8, 4, "the calendar does not hold together: a unit's names are not one for each of its places in the next unit, or a cycle's for each of its length" },
         .{ "[cycle day] [place", "[cycle day] [offset 9] [place", 8, 4, "the calendar does not hold together: a cycle is of length zero, or starts past its end" },
+        .{ "[cycle day] [place", "[cycle day] [offset 4294967296] [place", 8, 4, "the calendar does not hold together: a cycle is of length zero, or starts past its end" },
         .{ "[until day 34] [per day]", "[per day]", 16, 3, "a calendar's part is a unit (`size`), a cycle (`cycle`) or a time fact it keeps (`until`, `since`, `drift`)" },
     };
     inline for (cases) |c| {
@@ -224,6 +243,7 @@ test "a schedule tide's runtime would refuse is refused by the checker, by the r
     const cases = .{
         .{ "[times 5]", "[times 0]", 19, 4, "`times 0` never comes due: give at least 1, or leave `times` out for ever" },
         .{ "[times 5]", "[times 5] [interval 0]", 19, 4, "a schedule's step moves time: give `interval` at least 1" },
+        .{ "[times 5]", "[times 5] [interval 18446744073709551615]", 19, 4, "this schedule's step is past what a clock counts" },
     };
     inline for (cases) |c| {
         const text = try replaced(school, c[0], c[1]);

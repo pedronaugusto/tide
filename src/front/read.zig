@@ -117,14 +117,20 @@ const Reader = struct {
             r.refused = true;
             return;
         };
-        if (tagOf(s.node.tags, "start")) |t| c.out.start = number(only(t)) orelse return r.problem(t.key.span, "`start` is a number of ticks", .{});
+        if (tagOf(s.node.tags, "start")) |t| c.out.start = number(only(t)) orelse {
+            r.refused = true;
+            return;
+        };
         var units: std.ArrayList(block.Unit) = .empty;
         var cycles: std.ArrayList(block.Cycle) = .empty;
         var whole = true;
         // the units first: a cycle may stand above the unit it goes round
         for (s.parts) |p| if (written.what(p.node) == .unit) {
             if (units.items.len == tide.calendar.max_units) return r.problem(p.node.name.span, "a calendar holds at most {d} units", .{tide.calendar.max_units});
-            try units.append(r.a, try r.unitOf(id, p));
+            try units.append(r.a, try r.unitOf(id, p) orelse {
+                whole = false;
+                continue;
+            });
         };
         for (s.parts) |p| switch (written.what(p.node)) {
             .cycle => {
@@ -166,14 +172,14 @@ const Reader = struct {
         };
     }
 
-    fn unitOf(r: *Reader, id: sym.SectionId, p: sym.Part) error{OutOfMemory}!block.Unit {
+    fn unitOf(r: *Reader, id: sym.SectionId, p: sym.Part) error{OutOfMemory}!?block.Unit {
         var u: block.Unit = .{ .name = p.name, .size = .{ .fixed = 1 } };
         const size = tagOf(p.node.tags, "size").?;
         if (size.values.len == 1) {
-            u.size = .{ .fixed = number(size.values[0]) orelse 0 };
+            u.size = .{ .fixed = number(size.values[0]) orelse return r.judged(block.Unit) };
         } else {
             const sizes = try r.a.alloc(u32, size.values.len);
-            for (sizes, size.values) |*n, v| n.* = std.math.cast(u32, number(v) orelse 0) orelse 0;
+            for (sizes, size.values) |*n, v| n.* = std.math.cast(u32, number(v) orelse return r.judged(block.Unit)) orelse 0;
             u.size = .{ .cycle = sizes };
         }
         if (tagOf(p.node.tags, "place")) |t| u.place = r.kept(id, only(t)) orelse block.none16;
@@ -187,7 +193,7 @@ const Reader = struct {
         var y: block.Cycle = .{ .name = p.name, .unit = 0, .length = 0, .offset = 0 };
         y.unit = unitNamed(units, only(over)) orelse return r.judged(block.Cycle);
         if (tagOf(p.node.tags, "length")) |t| {
-            y.length = std.math.cast(u32, number(only(t)) orelse 0) orelse 0;
+            y.length = std.math.cast(u32, number(only(t)) orelse return r.judged(block.Cycle)) orelse 0;
         } else {
             y.length = std.math.cast(u32, written.names(p.node).len) orelse 0;
             if (y.length == 0) {
@@ -195,7 +201,8 @@ const Reader = struct {
                 return null;
             }
         }
-        if (tagOf(p.node.tags, "offset")) |t| y.offset = std.math.cast(u32, number(only(t)) orelse 0) orelse 0;
+        // an offset past a u32 is past any length, which `Calendar.init` refuses
+        if (tagOf(p.node.tags, "offset")) |t| y.offset = std.math.cast(u32, number(only(t)) orelse return r.judged(block.Cycle)) orelse std.math.maxInt(u32);
         if (tagOf(p.node.tags, "place")) |t| y.place = r.kept(id, only(t)) orelse block.none16;
         return y;
     }
@@ -267,8 +274,8 @@ const Reader = struct {
         const ci = try r.calendarFor(tags, span) orelse return;
         var s: block.Schedule = .{ .section = 0, .clock = r.cals.items[ci].out.clock, .first = 0 };
         if (at) |t| s.first = try r.instant(ci, t) orelse return;
-        if (every) |t| s.every = r.everyOf(ci, tags, t) orelse return;
-        if (tagOf(tags, "times")) |t| s.times = number(only(t));
+        if (every) |t| s.every = try r.everyOf(ci, tags, t, span) orelse return;
+        if (tagOf(tags, "times")) |t| s.times = number(only(t)) orelse return; // its judge said so
         if (tagOf(tags, "policy")) |t| s.policy = if (std.mem.eql(u8, only(t), "once")) .once else .each;
         if (s.every) |e| {
             const cal = if (r.cals.items[ci].calendar) |*c| c else return; // a calendar that does not hold together said why
@@ -282,12 +289,16 @@ const Reader = struct {
         try r.targets.append(r.a, target);
     }
 
-    fn everyOf(r: *const Reader, ci: u8, tags: []const ast.Tag, t: *const ast.Tag) ?tide.schedule.Every {
+    fn everyOf(r: *Reader, ci: u8, tags: []const ast.Tag, t: *const ast.Tag, span: Span) error{OutOfMemory}!?tide.schedule.Every {
         const c = r.cals.items[ci].out;
-        const interval = if (tagOf(tags, "interval")) |i| number(only(i)) orelse 1 else 1;
+        const interval = if (tagOf(tags, "interval")) |i| (number(only(i)) orelse return r.judged(tide.schedule.Every)) else 1;
         if (unitNamed(c.units, only(t))) |u| return .{ .units = .{ .calendar = ci, .unit = u, .n = interval } };
         for (c.cycles) |y| if (std.mem.eql(u8, y.name, only(t))) {
-            return .{ .units = .{ .calendar = ci, .unit = y.unit, .n = std.math.mul(u64, y.length, interval) catch return null } };
+            const n = std.math.mul(u64, y.length, interval) catch {
+                try r.problem(span, "this schedule's step is past what a clock counts", .{});
+                return null;
+            };
+            return .{ .units = .{ .calendar = ci, .unit = y.unit, .n = n } };
         };
         return null;
     }
