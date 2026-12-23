@@ -13,7 +13,8 @@ const story = riverrun.story;
 const facts = riverrun.facts;
 
 pub const Options = struct {
-    /// How many schedules may be held at once, the story's own among them.
+    /// How many schedules the game may hold at once on top of the story's own, which always have their room.
+    /// `RoomTooLarge` where the two together are past `Tide.max_room`.
     room: u32 = 1024,
 };
 
@@ -39,11 +40,12 @@ pub fn fromStory(gpa: std.mem.Allocator, s: *const story.Story, store: ?facts.St
     };
     const a = arena.allocator();
     const plan = try block.read(a, found.bytes);
+    const own: u32 = @intCast(plan.schedules.len); // safe: the block holds at most max_schedules
     var t: Tide = try .init(gpa, .{
         .clocks = try clocks(a, s, plan),
         .calendars = try calendars(a, s, plan),
         .derived = try derived(a, s, plan),
-        .room = options.room,
+        .room = std.math.add(u32, own, options.room) catch return error.RoomTooLarge,
         .store = store,
     });
     t.owned = arena;

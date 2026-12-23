@@ -12,6 +12,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `snapshot.restore` tells a fact the store refuses in `Report.unwritten`, tide at the saved moment, where it returned
   the error alone. An error is given before anything changes.
 - `sync` returns `facts.SetError`, the store's errors alone.
+- `LoadOptions.room` is how many schedules the game holds on top of the story's own, where it counted the story's among
+  them: give `fromStory` the game's number alone. A story loads with any number of schedules the compiler takes, in
+  `riverrun play` too.
 
 ### Fixed
 

@@ -304,6 +304,32 @@ const Refusing = struct {
     }
 };
 
+test "a story's own schedules have their room, and the game's comes on top" {
+    const text = try std.mem.concat(gpa, u8, &.{ school, "\n== exam\n  [at day 3]\n-> end\n" });
+    defer gpa.free(text);
+    var b = try build(text);
+    defer b.deinit();
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var alone = try tide.fromStory(gpa, &s, null, .{ .room = 0 });
+    defer alone.deinit();
+    try expect.failure(error.NoRoom, alone.at(alone.clockNamed("turn").?, 1, 1 << 32));
+    var t = try tide.fromStory(gpa, &s, null, .{ .room = 1 });
+    defer t.deinit();
+    const turn = t.clockNamed("turn").?;
+    // a key past any section's id is the game's
+    _ = try t.at(turn, 1, 1 << 32);
+    try expect.failure(error.NoRoom, t.at(turn, 1, 1 << 32));
+    var due: [8]tide.Due = undefined;
+    const a = try t.advance(turn, 27, &due);
+    try expect.equal(@as(usize, 3), a.due.len);
+    try expect.equal(@as(u64, 1 << 32), a.due[0].key);
+    try expect.equal(@as(u64, s.sectionNamed("exam").?.raw()), a.due[1].key);
+    try expect.equal(@as(u64, s.sectionNamed("ramen").?.raw()), a.due[2].key);
+    // the two together are held to what tide holds
+    for ([_]u32{ tide.Tide.max_room, std.math.maxInt(u32) }) |room| try expect.failure(error.RoomTooLarge, tide.fromStory(gpa, &s, null, .{ .room = room }));
+}
+
 test "a play is told what came due before it stops on a fact that is not written" {
     var b = try build(school);
     defer b.deinit();

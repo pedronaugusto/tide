@@ -164,8 +164,9 @@ the result as tide's block (version 1) in the compiled story: the clocks, the ca
 cycles, the time facts, and the schedules, each keyed by the section that carries it. Loading is then a
 translation: `tide.fromStory(gpa, story, store, options)` checks the block against the story it came with (every
 fact of its kind, every section there), takes the names from the story, starts the tide and takes each schedule,
-which comes due with its section's id as its key. A story that declares no time has no block. The reader refuses
-any block cut short, too long, with a count past its bound or an unknown tag; it has a fuzz target.
+which comes due with its section's id as its key. The story's schedules have their room whatever their number, and
+`options.room` is what the game schedules on top of them. A story that declares no time has no block. The reader
+refuses any block cut short, too long, with a count past its bound or an unknown tag; it has a fuzz target.
 
 ## Played without the game
 
@@ -203,9 +204,9 @@ riverrun for facts and `(clock)` facts; aegis for ids and bounds; shakedown for 
 
 ## Bounds
 
-Clocks 32, calendars 16, derived facts 256, schedules held at once 1,048,576 (the host's `room`), units 8 and
-cycles 8 a calendar, 4,800 sizes in a unit's repeating list, a clock's tick to `maxInt(i64)` as a riverrun int;
-`next` searches a million units. Each is a named error.
+Clocks 32, calendars 16, derived facts 256, schedules held at once 1,048,576 (the host's `room`, on top of the
+story's own where a story is loaded), units 8 and cycles 8 a calendar, 4,800 sizes in a unit's repeating list, a
+clock's tick to `maxInt(i64)` as a riverrun int; `next` searches a million units. Each is a named error.
 
 ## Napkin math
 
