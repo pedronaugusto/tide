@@ -197,8 +197,21 @@ test "two clocks at rates the host changes, exact, and drift crossing its year a
     _ = try t.elapse(earth, year_s, &buf);
     _ = try t.elapse(vessel, year_s, &buf);
     try expect.equal(@as(u64, 25 * step * 3 / 5 + year_s / 10), t.now(vessel));
-    const want = @divFloor(@as(i128, t.now(earth)) - t.now(vessel), year_s);
+    const want = @divTrunc(@as(i128, t.now(earth)) - t.now(vessel), year_s);
     try expect.equal(@as(i64, @intCast(want)), s.int(drift));
+}
+
+test "drift counts whole spans apart, ahead and behind alike" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{ .{ .name = "earth" }, .{ .name = "ship" } } });
+    defer t.deinit();
+    const ship_behind: Tide.Derived = .{ .fact = drift, .what = .{ .drift = .{ .a = .fromRaw(1), .b = .fromRaw(0), .per = 100 } } };
+    const earth_ahead: Tide.Derived = .{ .fact = drift, .what = .{ .drift = .{ .a = .fromRaw(0), .b = .fromRaw(1), .per = 100 } } };
+    var buf: [1]Tide.Due = undefined;
+    for ([_]u64{ 1, 98, 1, 99, 1 }, [_]i64{ 0, 0, 1, 1, 2 }) |ticks, apart| {
+        _ = try t.advance(clock, ticks, &buf);
+        try expect.equal(apart, t.derive(earth_ahead));
+        try expect.equal(-apart, t.derive(ship_behind));
+    }
 }
 
 test "a week skipped: each occurrence comes due once, in order, or once for all under `once`" {

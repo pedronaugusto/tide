@@ -98,7 +98,8 @@ pub const Derived = struct {
         until: Mark,
         /// How much has passed since the clock reached `at`, zero before.
         since: Mark,
-        /// How far clock `a` has run past clock `b`, in whole `per`s, negative when behind.
+        /// How far clock `a` has run past clock `b`, in whole `per`s, negative when behind: 0 until a whole one either
+        /// way.
         drift: struct { a: ClockId, b: ClockId, per: u64 },
     },
 };
@@ -568,7 +569,7 @@ pub fn derive(t: *const Tide, d: Derived) i64 {
         .drift => |w| blk: {
             const a: i128 = t.now(w.a);
             const b: i128 = t.now(w.b);
-            break :blk @intCast(@divFloor(a - b, w.per)); // safe: both below max_tick
+            break :blk @intCast(@divTrunc(a - b, w.per)); // safe: both at most max_tick
         },
     };
 }
