@@ -256,6 +256,22 @@ test "what only the whole calendar shows is said by tide's check, at its place" 
     }
 }
 
+test "a calendar of more parts than one holds is refused, whatever a time names of them" {
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    const w = &text.writer;
+    try w.writeAll("facts (time):\n  turn:  int   (clock)\n== school (calendar)\n  [clock turn] [scope time]\n");
+    const parts = tide.calendar.max_units + tide.calendar.max_cycles + 1;
+    for (0..parts) |i| try w.print("= unit{d}\n  [size 1] [place at{d}] [names place{d}]\n", .{ i, i, i });
+    try w.writeAll("== ramen\n  [at");
+    for (0..parts) |i| try w.print(" place{d}", .{i});
+    try w.writeAll("]\n-> end\n");
+    var b = try build(text.written());
+    defer b.deinit();
+    try b.has(5 + 2 * tide.calendar.max_units, 3, "a calendar holds at most 8 units");
+    try std.testing.expect(b.compiled == null);
+}
+
 test "a fact the calendar keeps is never the story's too" {
     const text = try replaced(school, "  turn:  int   (clock)", "  turn:  int   (clock)\n  weekday: int   (game)");
     defer gpa.free(text);

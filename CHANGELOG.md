@@ -49,6 +49,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   unit among them, and from tick 0 where the calendar's `start` falls inside a unit: `[start 2]` with `[at sunday]`.
 - A time in the day a clock starts in, `[start 2]` with `[at day 0 evening]`, is found, where the checker refused the
   day as before the calendar's start; one over before the clock starts, `[at day 0 morning]`, is refused as that.
+- A time that names the places of more units or cycles than a calendar holds is told as one it does not know, beside
+  the calendar's own error, where the checker crashed.
 - A snapshot whose orders no tide gave, a slot's not below the next, or the next past what a tide counts, is
   `BadSnapshot`, and changes nothing.
 - A recurrence in a calendar's units whose next occurrence no count holds comes due no more.

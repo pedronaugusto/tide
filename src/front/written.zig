@@ -224,12 +224,14 @@ fn placeOfPart(s: *const ast.Section, p: *const ast.Subsection) ?Place {
     };
 }
 
-// The number of the part `p` among the calendar's parts of its kind, as `nth` counts them.
+// The number of the unit or cycle `p` among the calendar's parts of its kind, as `nth` counts them; null for one past
+// what a calendar holds, which the reader refuses.
 fn numberOf(s: *const ast.Section, of: What, p: *const ast.Subsection) ?u8 {
+    const most: u8 = if (of == .unit) tide.calendar.max_units else tide.calendar.max_cycles;
     var i: u8 = 0;
     for (s.subsections) |*q| if (what(q) == of) {
+        if (i == most) return null;
         if (q == p) return i;
-        if (i == std.math.maxInt(u8)) return null;
         i += 1;
     };
     return null;
