@@ -104,6 +104,8 @@ pub const Derived = struct {
     },
 };
 
+/// What a tide is made of. It is read where it is, never copied: every name, list and binding here, down to a
+/// calendar's sizes and a unit's names, outlives the tide.
 pub const Options = struct {
     clocks: []const ClockDecl,
     calendars: []const CalendarDecl = &.{},
@@ -204,6 +206,8 @@ declared: []const Declared = &.{},
 /// What `fromStory` read the declarations into, freed with the tide.
 owned: ?*std.heap.ArenaAllocator = null,
 
+/// A tide at tick 0 of every clock, its facts not written until a clock is advanced or `sync` is called. What `options`
+/// points at outlives it.
 pub fn init(gpa: std.mem.Allocator, options: Options) Error!Tide {
     try validate(options);
     var t: Tide = .{

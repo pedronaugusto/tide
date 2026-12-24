@@ -16,7 +16,7 @@ pub const block = @import("tide/block.zig");
 const load = @import("tide/load.zig");
 /// The time a compiled story declares (its calendars, clocks, derived facts and schedules, from tide's block),
 /// its facts written through a store. What comes due from a schedule the story declared carries the section's
-/// id as its key.
+/// id as its key. The story's bytes outlive the tide, which reads its names there.
 pub const fromStory = load.fromStory;
 pub const LoadOptions = load.Options;
 pub const LoadError = load.Error;

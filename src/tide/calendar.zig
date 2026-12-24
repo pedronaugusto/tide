@@ -93,6 +93,7 @@ pub const Calendar = struct {
     /// For each unit of repeating sizes, the running sums of its list, one longer than the list.
     sums: [max_units][]const u64,
 
+    /// The calendar `decl` declares, whose names and lists outlive it.
     pub fn init(gpa: std.mem.Allocator, decl: Decl) Error!Calendar {
         try validate(decl);
         var c: Calendar = .{ .decl = decl, .sums = @splat(&.{}) };

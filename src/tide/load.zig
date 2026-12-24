@@ -27,7 +27,8 @@ pub const Error = Tide.Error || block.Error || error{
     NotThisStory,
 };
 
-/// The time `s` declares, its facts written through `store`. The tide owns what it read and frees it on `deinit`.
+/// The time `s` declares, its facts written through `store`. The tide frees on `deinit` what it made of the block; the
+/// names are the story's own, so the bytes `s` was made from outlive the tide.
 pub fn fromStory(gpa: std.mem.Allocator, s: *const story.Story, store: ?facts.Store, options: Options) Error!Tide {
     const found = s.block(block.name) orelse return error.NoTime;
     if (found.version != block.version) return error.WrongVersion;
