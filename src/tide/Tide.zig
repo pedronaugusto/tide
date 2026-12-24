@@ -41,6 +41,8 @@ pub const Error = error{
     TooManyDerived,
     RoomTooLarge,
     EmptyName,
+    /// A clock's or a calendar's name of more than riverrun's `facts.max_name` bytes, which a snapshot keeps it by.
+    NameTooLong,
     DuplicateName,
     UnknownClock,
     UnknownCalendar,
@@ -271,11 +273,13 @@ fn validate(o: Options) Error!void {
     if (o.room > max_room) return error.RoomTooLarge;
     for (o.clocks, 0..) |c, i| {
         if (c.name.len == 0) return error.EmptyName;
+        if (c.name.len > facts.max_name) return error.NameTooLong;
         if (!c.rate.valid()) return error.BadRate;
         for (o.clocks[0..i]) |p| if (std.mem.eql(u8, p.name, c.name)) return error.DuplicateName;
     }
     for (o.calendars, 0..) |b, i| {
         if (!within(b.clock, o.clocks.len)) return error.UnknownClock;
+        if (b.decl.name.len > facts.max_name) return error.NameTooLong;
         if (b.binding.counts.len > b.decl.units.len or b.binding.places.len > b.decl.units.len or b.binding.cycles.len > b.decl.cycles.len) return error.BadBinding;
         for (o.calendars[0..i]) |p| if (std.mem.eql(u8, p.decl.name, b.decl.name)) return error.DuplicateName;
     }

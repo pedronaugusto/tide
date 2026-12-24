@@ -473,6 +473,8 @@ test "every bound is a named error, and a refused snapshot changes nothing" {
     try expect.failure(error.UnknownClock, t.advance(.fromRaw(3), 1, &buf));
     try expect.failure(error.BadRate, t.setRate(clock, .{ .ticks = 1, .per = 0 }));
     try expect.failure(error.DuplicateName, Tide.init(gpa, .{ .clocks = &.{ .{ .name = "a" }, .{ .name = "a" } } }));
+    const long: [facts.max_name + 1]u8 = @splat('a');
+    try expect.failure(error.NameTooLong, Tide.init(gpa, .{ .clocks = &.{.{ .name = &long }} }));
     const saved = try snapshot.write(&t, gpa);
     defer gpa.free(saved);
     try expect.failure(error.BadSnapshot, snapshot.restore(&t, saved[0 .. saved.len - 1]));

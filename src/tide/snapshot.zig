@@ -104,7 +104,7 @@ fn writeAll(t: *const Tide, w: *std.Io.Writer, live: []const u32) std.Io.Writer.
 }
 
 fn name(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
-    try w.writeInt(u16, @intCast(s.len), .little); // safe: names are short, as riverrun bounds them
+    try w.writeInt(u16, @intCast(s.len), .little); // safe: at most facts.max_name, held by Tide.init and by the story's reader
     try w.writeAll(s);
 }
 
