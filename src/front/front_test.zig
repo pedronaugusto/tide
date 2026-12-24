@@ -330,6 +330,59 @@ test "a story's own schedules have their room, and the game's comes on top" {
     for ([_]u32{ tide.Tide.max_room, std.math.maxInt(u32) }) |room| try expect.failure(error.RoomTooLarge, tide.fromStory(gpa, &s, null, .{ .room = room }));
 }
 
+test "a save of a story's time is of the story as it is built since: its schedules are its sections', by name" {
+    const outing = "\n== outing\n  [at day 2 noon]\n-> end\n";
+    const saved_as = try std.mem.concat(gpa, u8, &.{ school, outing, "\n== fair\n  [at day 10 noon]\n-> end\n" });
+    defer gpa.free(saved_as);
+    // built anew: `fair` is gone, and two scenes stand before `ramen`, so every scene's id is another
+    const gained = "== rooftop\n  [every week] [at saturday noon]\n-> end\n\n== exam\n  [at day 1 noon]\n-> end\n\n== ramen";
+    const patched = try replaced(school, "== ramen", gained);
+    defer gpa.free(patched);
+    const built_since = try std.mem.concat(gpa, u8, &.{ patched, outing });
+    defer gpa.free(built_since);
+
+    var b1 = try build(saved_as);
+    defer b1.deinit();
+    try expect.equal(@as(usize, 0), b1.diags.errors());
+    const s1: runtime.story.Story = try .init(b1.compiled.?.graph, .{});
+    var t1 = try tide.fromStory(gpa, &s1, null, .{});
+    defer t1.deinit();
+    const turn = t1.clockNamed("turn").?;
+    var due: [8]tide.Due = undefined;
+    // Tuesday's afternoon: the game has cancelled one of the story's and made one of its own
+    try expect.equal(@as(usize, 0), (try t1.advance(turn, 6, &due)).due.len);
+    try expect.equal(@as(u32, 1), t1.cancelKey(s1.sectionNamed("outing").?.raw()));
+    _ = try t1.at(turn, 8, 1 << 32);
+    const saved = try tide.snapshot.write(&t1, gpa);
+    defer gpa.free(saved);
+    try expect.equal(tide.snapshot.Report{}, try tide.snapshot.restore(&t1, saved));
+
+    var b2 = try build(built_since);
+    defer b2.deinit();
+    try expect.equal(@as(usize, 0), b2.diags.errors());
+    const s2: runtime.story.Story = try .init(b2.compiled.?.graph, .{});
+    const ramen = s2.sectionNamed("ramen").?.raw();
+    try std.testing.expect(ramen != s1.sectionNamed("ramen").?.raw());
+    var t2 = try tide.fromStory(gpa, &s2, null, .{});
+    defer t2.deinit();
+    const report = try tide.snapshot.restore(&t2, saved);
+    try expect.equal(tide.snapshot.Report{ .dropped_schedules = 1, .missing_schedules = 2 }, report);
+    // the game's by its key, the story's by the scenes they are now; what was cancelled stays so, and a scene the
+    // story gained comes due from the saved moment on, not for a time already past
+    const got = try t2.advance(turn, 24, &due);
+    try expect.equal(@as(?u64, null), got.left);
+    try expect.equal(@as(usize, 3), got.due.len);
+    for (got.due, [_]u64{ 1 << 32, s2.sectionNamed("rooftop").?.raw(), ramen }, [_]u64{ 8, 21, 27 }) |d, key, at| {
+        try expect.equal(key, d.key);
+        try expect.equal(at, d.at);
+    }
+    // saved from the story as it is now, nothing is missing
+    const again = try tide.snapshot.write(&t2, gpa);
+    defer gpa.free(again);
+    try expect.equal(tide.snapshot.Report{}, try tide.snapshot.restore(&t2, again));
+    try expect.equal(@as(usize, 2), (try t2.advance(turn, 28, &due)).due.len);
+}
+
 test "a play is told what came due before it stops on a fact that is not written" {
     var b = try build(school);
     defer b.deinit();

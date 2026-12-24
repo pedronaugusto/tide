@@ -462,9 +462,10 @@ test "a snapshot whose orders no tide gave is refused, and changes nothing" {
     defer gpa.free(saved);
     var buf: [4]Tide.Due = undefined;
     _ = try t.advance(clock, 3, &buf);
-    // the bytes end with next_order:u64 slots:u32, and the one slot's clock:u16 key:u64 order:u64 kind:u8 at:u64
+    // the bytes end with next_order:u64 slots:u32, and the one slot's clock:u16 whose:u8 key:u64 order:u64 kind:u8
+    // at:u64
     const slot_order = saved.len - 17;
-    const next_order = saved.len - 39;
+    const next_order = saved.len - 40;
     for ([_]usize{ slot_order, next_order }) |field| {
         const changed = try gpa.dupe(u8, saved);
         defer gpa.free(changed);

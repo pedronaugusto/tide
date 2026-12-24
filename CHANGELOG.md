@@ -12,6 +12,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `Tide.Advanced.left` is null when everything due has come, and otherwise the ticks still to go, 0 where the clock is
   there and more is due at that tick. A host loops on `while (a.left) |left|`, where `while (a.left > 0)` stopped short
   of what a full buffer left at the last tick.
+- `tide.snapshot.version` is 2: a snapshot names the story's schedules by their sections, and one saved by 0.1 is
+  `BadSnapshot`.
 - `snapshot.restore` tells a fact the store refuses in `Report.unwritten`, tide at the saved moment, where it returned
   the error alone. An error is given before anything changes.
 - `sync` returns `facts.SetError`, the store's errors alone.
@@ -19,8 +21,17 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   them: give `fromStory` the game's number alone. A story loads with any number of schedules the compiler takes, in
   `riverrun play` too.
 
+### Added
+
+- `tide.snapshot.Report.missing_schedules`: the schedules a patched story declares that the saved one did not. They
+  come due as declared, from the saved moment on.
+- `Tide.declared`, the schedules the story declares, and `Tide.Declared`.
+
 ### Fixed
 
+- A snapshot restored under a patched story brings each of the story's schedules back for the scene that carries it,
+  by the scene's name, where it kept the section ids of the story it was saved from. One whose scene is gone, or
+  schedules nothing any more, is counted in `Report.dropped_schedules`.
 - A calendar's facts written in part, the store refusing one, are all written the next time, one back at an earlier
   value among them.
 - `riverrun play` tells the scenes that came due before it stops on a fact that is not written.

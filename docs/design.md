@@ -83,6 +83,13 @@ order and a recurrence's next occurrence. Clocks and calendars are matched by na
 reported, as is a fact the store refuses. A restore replaces every schedule with the saved ones and writes the facts
 back, so a restore to an earlier moment comes due exactly as the first time.
 
+A schedule the story declares is saved by its section's name, for its key is the section's id, which a patched story
+numbers anew. Restored under the patched story it comes due with the section's id there, at the times it was saved
+with; one whose section schedules nothing any more is dropped and reported. The snapshot lists every schedule the
+saved story declared, spent and cancelled ones too, so those stay over, and one the patch added is told from them: it
+comes due as declared from the saved moment on, and is reported. A schedule the game made keeps the key the game gave
+it, so a key of the game's own is best one that means the same after a patch.
+
 Schedules are not facts because facts are a story's fixed declarations and schedules come and go; a clock's tick is
 both, a fact the story reads and a value the snapshot keeps, and a restore writes the fact from the snapshot.
 

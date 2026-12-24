@@ -51,18 +51,28 @@ pub fn fromStory(gpa: std.mem.Allocator, s: *const story.Story, store: ?facts.St
     t.owned = arena;
     owned = false;
     errdefer t.deinit();
-    for (plan.schedules) |p| try take(&t, s, p);
+    const declared = try a.alloc(Tide.Declared, plan.schedules.len);
+    for (declared, plan.schedules) |*d, p| {
+        if (p.section >= s.len(.sections) or p.clock >= t.clocks.len) return error.NotThisStory;
+        d.* = .{
+            .name = s.section(.fromRaw(p.section)).name,
+            .key = p.section,
+            .clock = .fromRaw(p.clock),
+            .what = if (p.every) |every|
+                .{ .recurrence = .{ .r = .{ .first = p.first, .every = every, .times = p.times, .policy = p.policy }, .next = 0 } }
+            else
+                .{ .instant = p.first },
+        };
+    }
+    t.declared = declared;
+    for (declared, 0..) |d, i| {
+        const token = switch (d.what) {
+            .instant => |at| try t.at(d.clock, at, d.key),
+            .recurrence => |rec| try t.every(d.clock, rec.r, d.key),
+        };
+        t.slots[token.slot].declared = @intCast(i); // safe: the block holds at most max_schedules
+    }
     return t;
-}
-
-fn take(t: *Tide, s: *const story.Story, p: block.Schedule) Error!void {
-    if (p.section >= s.len(.sections) or p.clock >= t.clocks.len) return error.NotThisStory;
-    const clock: Tide.ClockId = .fromRaw(p.clock);
-    const every = p.every orelse {
-        _ = try t.at(clock, p.first, p.section);
-        return;
-    };
-    _ = try t.every(clock, .{ .first = p.first, .every = every, .times = p.times, .policy = p.policy }, p.section);
 }
 
 const Want = enum {

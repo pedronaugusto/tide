@@ -116,9 +116,21 @@ pub const Options = struct {
 /// A schedule, as `at`, `after` and `every` give it.
 pub const Token = struct { slot: u32, generation: u32 };
 
+/// A schedule the story declares, as `fromStory` read it.
+pub const Declared = struct {
+    /// The section that carries it, by its name: what a snapshot knows the schedule by, for the key is the compiled
+    /// story's and another build of the story numbers its sections anew.
+    name: []const u8,
+    /// The section's id in this story.
+    key: u64,
+    clock: ClockId,
+    /// As declared, a recurrence at its first occurrence.
+    what: @FieldType(Slot, "what"),
+};
+
 /// What came due.
 pub const Due = struct {
-    /// The host's, given when it was scheduled.
+    /// The host's, given when it was scheduled; the section's id, for a schedule the story declares.
     key: u64,
     token: Token,
     clock: ClockId,
@@ -167,6 +179,8 @@ pub const Slot = struct {
         instant: u64,
         recurrence: struct { r: Recurrence, next: u64 },
     } = .{ .instant = 0 },
+    /// Which of the story's schedules it is, by its place in `declared`; null for one the game made.
+    declared: ?u32 = null,
 };
 
 gpa: std.mem.Allocator,
@@ -184,6 +198,8 @@ free: []u32,
 free_len: u32,
 /// The order the next schedule takes, so equal ticks come due as they were scheduled.
 next_order: u64 = 0,
+/// The schedules the story declares, come due and cancelled ones too; none for a tide made without a story.
+declared: []const Declared = &.{},
 /// What `fromStory` read the declarations into, freed with the tide.
 owned: ?*std.heap.ArenaAllocator = null,
 

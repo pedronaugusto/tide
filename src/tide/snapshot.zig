@@ -4,8 +4,10 @@
 //! as well, so tide alone restores a moment exactly, and a restore writes
 //! the facts back from it.
 //!
-//! Clocks and calendars are matched by name, so a save survives a game that
-//! adds or renames one, and what no longer matches is reported, not guessed.
+//! Clocks and calendars are matched by name, and a schedule the story
+//! declares by the name of the section that carries it, so a save survives a
+//! game that adds or renames one, and what no longer matches is reported, not
+//! guessed. A schedule the game made keeps the key the game gave it.
 //! A restore may go back in time: it replaces every schedule with the saved
 //! ones, so what follows comes due exactly as it did the first time. A
 //! refused snapshot changes nothing.
@@ -13,16 +15,20 @@
 //!     "TIDESNAP" version:u16
 //!     clocks:u16   { name now:u64 ticks:u32 per:u32 carry:u64 paused:u8 }
 //!     calendars:u16 { name }
+//!     declared:u32 { name }
 //!     next_order:u64
-//!     slots:u32    { clock:u16 key:u64 order:u64 kind:u8 instant | recurrence }
+//!     slots:u32    { clock:u16 whose order:u64 kind:u8 instant | recurrence }
+//!     whose      = 0 key:u64 | 1 declared:u64
 //!     instant    = at:u64
 //!     recurrence = first:u64 every times policy:u8 next:u64
 //!     every      = 0 step:u64 | 1 calendar:u16 unit:u8 n:u64
 //!     times      = 0 | 1 n:u64
 //!     name       = len:u16 bytes
 //!
-//! Every slot's order is below next_order, and next_order at most max_order.
-//! Little-endian throughout.
+//! The declared are the story's schedules, those that will come due no more
+//! among them, which is how a restore tells one that is spent from one the
+//! saved story did not have. Every slot's order is below next_order, and
+//! next_order at most max_order. Little-endian throughout.
 
 const std = @import("std");
 const facts = @import("riverrun").facts;
@@ -31,7 +37,7 @@ const schedule = @import("schedule.zig");
 const queue = @import("queue.zig");
 
 pub const magic = "TIDESNAP";
-pub const version: u16 = 1;
+pub const version: u16 = 2;
 /// The furthest a saved tide's orders go: it has as many again to give before a u64 runs out.
 const max_order: u64 = std.math.maxInt(i64);
 
@@ -49,8 +55,12 @@ pub const Report = struct {
     dropped_clocks: u32 = 0,
     /// Clocks this tide has that the save did not: they keep their tick.
     missing_clocks: u32 = 0,
-    /// Schedules on a dropped clock, or in a calendar's units that no longer fit.
+    /// Schedules on a dropped clock, in a calendar's units that no longer fit, or of a section the story schedules no
+    /// more.
     dropped_schedules: u32 = 0,
+    /// Schedules this tide's story declares that the saved one did not. What they declare from the saved moment on
+    /// comes due.
+    missing_schedules: u32 = 0,
     /// Why the store refused a fact, null when every fact was written. Tide is at the saved moment all the same;
     /// `Tide.sync` writes its facts again.
     unwritten: ?facts.SetError = null,
@@ -86,6 +96,8 @@ fn writeAll(t: *const Tide, w: *std.Io.Writer, live: []const u32) std.Io.Writer.
     }
     try w.writeInt(u16, @intCast(t.calendars.len), .little); // safe: max_calendars
     for (t.calendars) |b| try name(w, b.calendar.decl.name);
+    try w.writeInt(u32, @intCast(t.declared.len), .little); // safe: at most the block's max_schedules
+    for (t.declared) |d| try name(w, d.name);
     try w.writeInt(u64, t.next_order, .little);
     try w.writeInt(u32, @intCast(live.len), .little); // safe: room is at most max_room
     for (live) |i| try slot(w, t.slots[i]);
@@ -98,7 +110,8 @@ fn name(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
 
 fn slot(w: *std.Io.Writer, s: Tide.Slot) std.Io.Writer.Error!void {
     try w.writeInt(u16, s.clock.raw(), .little);
-    try w.writeInt(u64, s.key, .little);
+    try w.writeByte(@intFromBool(s.declared != null));
+    try w.writeInt(u64, s.declared orelse s.key, .little);
     try w.writeInt(u64, s.order, .little);
     switch (s.what) {
         .instant => |at| {
@@ -132,17 +145,22 @@ fn slot(w: *std.Io.Writer, s: Tide.Slot) std.Io.Writer.Error!void {
 
 const SavedClock = struct { name: []const u8, now: u64, meter: @import("rate.zig").Meter };
 
-const SavedSlot = struct { clock: u16, key: u64, order: u64, what: @FieldType(Tide.Slot, "what") };
+/// The game's key, or the schedule of the story's by its place in the saved declared.
+const Whose = union(enum) { game: u64, story: u32 };
+
+const SavedSlot = struct { clock: u16, whose: Whose, order: u64, what: @FieldType(Tide.Slot, "what") };
 
 const Saved = struct {
     clocks: []SavedClock,
     calendars: [][]const u8,
+    declared: [][]const u8,
     next_order: u64,
     slots: []SavedSlot,
 
     fn deinit(s: *Saved, gpa: std.mem.Allocator) void {
         gpa.free(s.clocks);
         gpa.free(s.calendars);
+        gpa.free(s.declared);
         gpa.free(s.slots);
     }
 };
@@ -154,8 +172,15 @@ pub fn restore(t: *Tide, bytes: []const u8) Error!Report {
     var saved = try read(t, &r);
     defer saved.deinit(t.gpa);
     if (r.at != bytes.len) return error.BadSnapshot;
-    return apply(t, saved);
+    var resolved = try resolve(t, saved);
+    defer resolved.slots.deinit(t.gpa);
+    if (resolved.slots.items.len > t.slots.len) return error.NoRoom;
+    return apply(t, saved, resolved);
 }
+
+// The fewest bytes a name and a slot take, so a count no bytes could hold is refused before anything is made for it.
+const name_bytes = 2;
+const slot_bytes = 28;
 
 fn read(t: *const Tide, r: *Reader) Error!Saved {
     if (!std.mem.eql(u8, try r.take(magic.len), magic)) return error.BadSnapshot;
@@ -179,27 +204,32 @@ fn read(t: *const Tide, r: *Reader) Error!Saved {
     const calendars = try t.gpa.alloc([]const u8, n_calendars);
     errdefer t.gpa.free(calendars);
     for (calendars) |*c| c.* = try r.name();
+    const declared = try t.gpa.alloc([]const u8, try r.count(name_bytes));
+    errdefer t.gpa.free(declared);
+    for (declared) |*d| d.* = try r.name();
     const next_order = try r.int(u64);
     if (next_order > max_order) return error.BadSnapshot;
-    const n_slots = try r.int(u32);
-    if (n_slots > t.slots.len) return error.NoRoom;
-    const slots = try t.gpa.alloc(SavedSlot, n_slots);
+    const slots = try t.gpa.alloc(SavedSlot, try r.count(slot_bytes));
     errdefer t.gpa.free(slots);
-    for (slots) |*s| s.* = try readSlot(r, n_clocks, n_calendars, next_order);
-    return .{ .clocks = clocks, .calendars = calendars, .next_order = next_order, .slots = slots };
+    for (slots) |*s| s.* = try readSlot(r, n_clocks, n_calendars, declared.len, next_order);
+    return .{ .clocks = clocks, .calendars = calendars, .declared = declared, .next_order = next_order, .slots = slots };
 }
 
-fn readSlot(r: *Reader, n_clocks: u16, n_calendars: u16, next_order: u64) Error!SavedSlot {
+fn readSlot(r: *Reader, n_clocks: u16, n_calendars: u16, n_declared: usize, next_order: u64) Error!SavedSlot {
     const clock = try r.int(u16);
     if (clock >= n_clocks) return error.BadSnapshot;
+    const of_story = try r.int(u8);
+    if (of_story > 1) return error.BadSnapshot;
     const key = try r.int(u64);
+    if (of_story == 1 and key >= n_declared) return error.BadSnapshot;
+    const whose: Whose = if (of_story == 1) .{ .story = @intCast(key) } else .{ .game = key }; // safe: below a u32 count
     const order = try r.int(u64);
     if (order >= next_order) return error.BadSnapshot;
     switch (try r.int(u8)) {
         0 => {
             const at = try r.int(u64);
             if (at > Tide.max_tick) return error.BadSnapshot;
-            return .{ .clock = clock, .key = key, .order = order, .what = .{ .instant = at } };
+            return .{ .clock = clock, .whose = whose, .order = order, .what = .{ .instant = at } };
         },
         1 => {
             const first = try r.int(u64);
@@ -216,26 +246,97 @@ fn readSlot(r: *Reader, n_clocks: u16, n_calendars: u16, next_order: u64) Error!
             if (first > Tide.max_tick or has_times > 1 or policy > 1) return error.BadSnapshot;
             if (has_times == 1 and next >= times) return error.BadSnapshot;
             const rec: schedule.Recurrence = .{ .first = first, .every = every, .times = if (has_times == 1) times else null, .policy = @fromBackingInt(@intCast(policy)) };
-            return .{ .clock = clock, .key = key, .order = order, .what = .{ .recurrence = .{ .r = rec, .next = next } } };
+            return .{ .clock = clock, .whose = whose, .order = order, .what = .{ .recurrence = .{ .r = rec, .next = next } } };
         },
         else => return error.BadSnapshot,
     }
 }
 
-// Replaces tide's clocks' state and every schedule with the saved, then writes the facts.
-fn apply(t: *Tide, saved: Saved) Error!Report {
-    var report: Report = .{};
-    var mapped: [Tide.max_clocks]?Tide.ClockId = @splat(null);
+// A schedule this tide takes, and when it next comes due.
+const Held = struct { clock: Tide.ClockId, key: u64, declared: ?u32, order: u64, what: @FieldType(Tide.Slot, "what"), due: u64 };
+
+// What a snapshot is to this tide: the clocks it has of the saved, the schedules it takes and what matched nothing.
+const Resolved = struct {
+    clocks: [Tide.max_clocks]?Tide.ClockId = @splat(null),
+    slots: std.ArrayList(Held) = .empty,
+    next_order: u64,
+    report: Report = .{},
+};
+
+// Matches the saved with this tide by name, changing nothing.
+fn resolve(t: *const Tide, saved: Saved) error{OutOfMemory}!Resolved {
+    var out: Resolved = .{ .next_order = saved.next_order };
+    errdefer out.slots.deinit(t.gpa);
+    const report = &out.report;
     for (saved.clocks, 0..) |c, i| {
-        mapped[i] = t.clockNamed(c.name);
-        if (mapped[i] == null) report.dropped_clocks += 1;
+        out.clocks[i] = t.clockNamed(c.name);
+        if (out.clocks[i] == null) report.dropped_clocks += 1;
     }
     for (t.clocks) |c| {
         var found = false;
         for (saved.clocks) |sc| found = found or std.mem.eql(u8, sc.name, c.name);
         if (!found) report.missing_clocks += 1;
     }
-    for (saved.clocks, 0..) |c, i| if (mapped[i]) |id| {
+    // the story's schedules by their section's name, each with whether the saved story declared it
+    var by_name: std.StringHashMapUnmanaged(u32) = .empty;
+    defer by_name.deinit(t.gpa);
+    for (t.declared, 0..) |d, i| try by_name.put(t.gpa, d.name, @intCast(i)); // safe: at most the block's max_schedules
+    const known = try t.gpa.alloc(bool, t.declared.len);
+    defer t.gpa.free(known);
+    @memset(known, false);
+    for (saved.declared) |n| if (by_name.get(n)) |i| {
+        known[i] = true;
+    };
+    for (saved.slots) |s| try out.slots.append(t.gpa, held(t, saved, &out.clocks, &by_name, s) orelse {
+        report.dropped_schedules += 1;
+        continue;
+    });
+    // what the story gained since, after what was saved: what is over by then is over
+    for (t.declared, known, 0..) |d, was, i| if (!was) {
+        report.missing_schedules += 1;
+        const what = from(t, d.what, nowOf(t, saved, d.clock)) orelse continue;
+        const due = dueOf(t, what) orelse continue;
+        try out.slots.append(t.gpa, .{ .clock = d.clock, .key = d.key, .declared = @intCast(i), .order = out.next_order, .what = what, .due = due }); // safe: as above
+        out.next_order += 1;
+    };
+    return out;
+}
+
+// A saved schedule in this tide; null where its clock, its calendar's unit or its section is gone.
+fn held(t: *const Tide, saved: Saved, clocks: []const ?Tide.ClockId, by_name: *const std.StringHashMapUnmanaged(u32), s: SavedSlot) ?Held {
+    const clock = clocks[s.clock] orelse return null;
+    const what = remap(t, s.what, saved.calendars, clock) orelse return null;
+    const declared: ?u32 = switch (s.whose) {
+        .game => null,
+        .story => |i| by_name.get(saved.declared[i]) orelse return null,
+    };
+    const key = if (declared) |i| t.declared[i].key else s.whose.game;
+    return .{ .clock = clock, .key = key, .declared = declared, .order = s.order, .what = what, .due = dueOf(t, what) orelse return null };
+}
+
+// Where `clock` is once the saved moment is back: a clock the save does not have keeps its tick.
+fn nowOf(t: *const Tide, saved: Saved, clock: Tide.ClockId) u64 {
+    const c = t.clocks[clock.raw()];
+    for (saved.clocks) |sc| if (std.mem.eql(u8, sc.name, c.name)) return sc.now;
+    return c.now;
+}
+
+// What a declared schedule still has to come from tick `now` on, null where nothing.
+fn from(t: *const Tide, what: @FieldType(Tide.Slot, "what"), now: u64) ?@FieldType(Tide.Slot, "what") {
+    switch (what) {
+        .instant => |at| return if (at < now) null else what,
+        .recurrence => |rec| {
+            const passed = if (now == 0) 0 else rec.r.upTo(0, now - 1, t.calendarFor(rec.r));
+            if (rec.r.times) |n| if (passed >= n) return null;
+            return .{ .recurrence = .{ .r = rec.r, .next = passed } };
+        },
+    }
+}
+
+// Replaces tide's clocks' state and every schedule with the resolved, for which there is room, then writes the facts.
+fn apply(t: *Tide, saved: Saved, resolved: Resolved) Error!Report {
+    var report = resolved.report;
+    for (saved.clocks, 0..) |c, i| if (resolved.clocks[i]) |id| {
         const clock = &t.clocks[id.raw()];
         clock.now = c.now;
         clock.meter = c.meter;
@@ -247,24 +348,13 @@ fn apply(t: *Tide, saved: Saved) Error!Report {
     @memset(t.places, queue.none);
     for (t.slots) |*s| s.live = false;
     t.freeAll();
-    for (saved.slots) |s| {
-        const clock = mapped[s.clock] orelse {
-            report.dropped_schedules += 1;
-            continue;
-        };
-        const what = remap(t, s.what, saved.calendars, clock) orelse {
-            report.dropped_schedules += 1;
-            continue;
-        };
-        const due = dueOf(t, what) orelse {
-            report.dropped_schedules += 1;
-            continue;
-        };
+    for (resolved.slots.items) |s| {
         // taken in the order it had, so equal ticks come due as they did
         t.next_order = s.order;
-        _ = try t.take(clock, s.key, what, due);
+        const token = try t.take(s.clock, s.key, s.what, s.due);
+        t.slots[token.slot].declared = s.declared;
     }
-    t.next_order = saved.next_order;
+    t.next_order = resolved.next_order;
     for (t.calendars) |*b| b.last = null;
     @memset(t.derived_last, null);
     t.sync() catch |e| {
@@ -309,6 +399,13 @@ const Reader = struct {
     fn int(r: *Reader, comptime T: type) Error!T {
         const b = try r.take(@sizeOf(T));
         return std.mem.readInt(T, b[0..@sizeOf(T)], .little);
+    }
+
+    // A count of records of at least `each` bytes, no more than the bytes left could hold.
+    fn count(r: *Reader, each: usize) Error!usize {
+        const n = try r.int(u32);
+        if (n > (r.bytes.len - r.at) / each) return error.BadSnapshot;
+        return n;
     }
 
     fn name(r: *Reader) Error![]const u8 {
