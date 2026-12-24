@@ -32,6 +32,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A snapshot restored under a patched story brings each of the story's schedules back for the scene that carries it,
   by the scene's name, where it kept the section ids of the story it was saved from. One whose scene is gone, or
   schedules nothing any more, is counted in `Report.dropped_schedules`.
+- `elapse` that returns an error leaves the clock's fraction of a tick as it was, so the same time handed over again
+  is not counted in part twice.
 - A calendar's facts written in part, the store refusing one, are all written the next time, one back at an earlier
   value among them.
 - `riverrun play` tells the scenes that came due before it stops on a fact that is not written.

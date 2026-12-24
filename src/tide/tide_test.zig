@@ -361,6 +361,21 @@ test "catching up on an absence is the same however the time is handed over" {
     try expect.equal(n_whole, n_pieces);
 }
 
+test "an elapse refused leaves the clock's fraction of a tick as it was" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world", .rate = .{ .ticks = 1, .per = 2 } }} });
+    defer t.deinit();
+    var buf: [1]Tide.Due = undefined;
+    _ = try t.advance(clock, 10, &buf);
+    // past what the clock counts, and an odd number of half ticks
+    try expect.failure(error.ClockOverflow, t.elapse(clock, std.math.maxInt(u64), &buf));
+    try expect.equal(@as(u64, 10), t.now(clock));
+    _ = try t.elapse(clock, 1, &buf);
+    try expect.equal(@as(u64, 10), t.now(clock));
+    try expect.failure(error.ClockOverflow, t.elapse(clock, std.math.maxInt(u64), &buf));
+    _ = try t.elapse(clock, 1, &buf);
+    try expect.equal(@as(u64, 11), t.now(clock));
+}
+
 test "a restore to an earlier moment replays what comes due exactly as the first time" {
     var s = try Counted.init();
     defer s.deinit();

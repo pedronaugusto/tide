@@ -468,10 +468,14 @@ fn refusal(t: *Tide, clock: ClockId) ?facts.SetError {
     return null;
 }
 
-/// Moves `clock` on by the host's elapsed time, at its rate.
+/// Moves `clock` on by the host's elapsed time, at its rate. The fraction of a tick left over is kept for the next
+/// call, and is as it was where an error is given.
 pub fn elapse(t: *Tide, clock: ClockId, elapsed: u64, out: []Due) Error!Advanced {
     try t.clockOk(clock);
-    return t.advance(clock, t.clocks[clock.raw()].meter.convert(elapsed), out);
+    var meter = t.clocks[clock.raw()].meter;
+    const moved = try t.advance(clock, meter.convert(elapsed), out);
+    t.clocks[clock.raw()].meter = meter;
+    return moved;
 }
 
 // Takes the first entry off the clock's queue as what came due, and queues a recurrence's next occurrence.
