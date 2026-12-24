@@ -2,7 +2,8 @@
 //! the tags that put a section on the calendar, and its check and pass,
 //! registered as one package. No grammar: a calendar is a section whose
 //! parts are its units, its cycles and the time facts it keeps, and a
-//! schedule is tags on any section, part or pool candidate.
+//! schedule is tags on any section, or on a part of a scene or of a
+//! registered kind.
 //!
 //!     == school (calendar)
 //!       [clock turn] [scope time]

@@ -102,7 +102,7 @@ pub const Schedule = struct {
 pub fn write(gpa: std.mem.Allocator, p: Plan) error{OutOfMemory}![]u8 {
     aegis.assert.invariant(p.clocks.len <= max_clocks, "a plan holds at most max_clocks clocks, as the compiler builds it");
     aegis.assert.invariant(p.calendars.len <= max_calendars, "a plan holds at most max_calendars calendars, as the compiler builds it");
-    aegis.assert.invariant(p.derived.len <= max_derived, "a plan holds at most max_derived derived clocks, as the compiler builds it");
+    aegis.assert.invariant(p.derived.len <= max_derived, "a plan holds at most max_derived derived facts, as the compiler builds it");
     aegis.assert.invariant(p.schedules.len <= max_schedules, "a plan holds at most max_schedules schedules, as the compiler builds it");
     var w: Writer = .{ .gpa = gpa };
     errdefer w.out.deinit(gpa);

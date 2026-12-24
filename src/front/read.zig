@@ -44,7 +44,7 @@ pub fn read(gpa: std.mem.Allocator, arena: std.mem.Allocator, checked: *const ch
             try r.problem(f.span, "a story holds at most {d} clocks", .{block.max_clocks});
             break;
         }
-        try r.clocks.append(arena, @intCast(i)); // safe: facts are at most 4096
+        try r.clocks.append(arena, @intCast(i)); // safe: as many facts as the checker takes
     };
     for (checked.sections, 0..) |s, i| if (written.isCalendar(s)) try r.calendarOf(sym.idOf(sym.SectionId, i));
     for (r.cals.items, 0..) |_, i| try r.derivedOf(@intCast(i)); // safe: at most max_calendars
@@ -99,7 +99,7 @@ const Reader = struct {
 
     // A fact the calendar section declares.
     fn kept(r: *const Reader, section: sym.SectionId, name: []const u8) ?u16 {
-        for (r.checked.facts, 0..) |f, i| if (f.by != null and f.by.?.eql(section) and std.mem.eql(u8, f.name, name)) return @intCast(i); // safe: facts are at most 4096
+        for (r.checked.facts, 0..) |f, i| if (f.by != null and f.by.?.eql(section) and std.mem.eql(u8, f.name, name)) return @intCast(i); // safe: as many facts as the checker takes
         return null;
     }
 
@@ -181,7 +181,10 @@ const Reader = struct {
             u.size = .{ .fixed = number(size.values[0]) orelse return r.judged(block.Unit) };
         } else {
             const sizes = try r.a.alloc(u32, size.values.len);
-            for (sizes, size.values) |*n, v| n.* = std.math.cast(u32, number(v) orelse return r.judged(block.Unit)) orelse 0;
+            for (sizes, size.values) |*n, v| n.* = std.math.cast(u32, number(v) orelse return r.judged(block.Unit)) orelse {
+                try r.problem(p.node.name.span, "a size in a unit's list is at most {d}: `{s}` is more", .{ std.math.maxInt(u32), v });
+                return null;
+            };
             u.size = .{ .cycle = sizes };
         }
         if (tagOf(p.node.tags, "place")) |t| u.place = r.kept(id, only(t)) orelse block.none16;
@@ -195,7 +198,10 @@ const Reader = struct {
         var y: block.Cycle = .{ .name = p.name, .unit = 0, .length = 0, .offset = 0 };
         y.unit = unitNamed(units, only(over)) orelse return r.judged(block.Cycle);
         if (tagOf(p.node.tags, "length")) |t| {
-            y.length = std.math.cast(u32, number(only(t)) orelse return r.judged(block.Cycle)) orelse 0;
+            y.length = std.math.cast(u32, number(only(t)) orelse return r.judged(block.Cycle)) orelse {
+                try r.problem(p.node.name.span, "a cycle's `length` is at most {d}: `{s}` is more", .{ std.math.maxInt(u32), only(t) });
+                return null;
+            };
         } else {
             y.length = std.math.cast(u32, written.names(p.node).len) orelse 0;
             if (y.length == 0) {
@@ -362,12 +368,16 @@ fn unitNamed(units: []const block.Unit, name: []const u8) ?u8 {
 
 fn describe(err: tide.calendar.Error) []const u8 {
     return switch (err) {
+        error.NoUnits => "it has no unit, a part with a `size`",
         error.EmptyName => "a unit or cycle has no name",
         error.EmptySize => "a unit has a size of zero",
-        error.TooManySizes => "a unit has more sizes than a calendar takes",
+        error.TooManySizes => std.fmt.comptimePrint("a unit has more sizes than a calendar takes ({d})", .{tide.calendar.max_sizes}),
+        error.TooManyNames => std.fmt.comptimePrint("a unit or a cycle names more places than a calendar takes ({d})", .{tide.calendar.max_names}),
+        // the reader counts its units and cycles as it reads them
+        error.TooManyUnits, error.TooManyCycles => "it has more units or cycles than a calendar takes",
         error.NamesDoNotFit => "a unit's names are not one for each of its places in the next unit, or a cycle's for each of its length",
         error.BadCycle => "a cycle is of length zero, or starts past its end",
         error.CalendarTooLarge => "its sizes overflow what a clock counts",
-        else => @errorName(err),
+        error.OutOfMemory => "there was no memory to hold it",
     };
 }

@@ -245,6 +245,8 @@ test "what only the whole calendar shows is said by tide's check, at its place" 
         .{ "[size 4]", "[size 5]", 8, 4, "the calendar does not hold together: a unit's names are not one for each of its places in the next unit, or a cycle's for each of its length" },
         .{ "[cycle day] [place", "[cycle day] [offset 9] [place", 8, 4, "the calendar does not hold together: a cycle is of length zero, or starts past its end" },
         .{ "[cycle day] [place", "[cycle day] [offset 4294967296] [place", 8, 4, "the calendar does not hold together: a cycle is of length zero, or starts past its end" },
+        .{ "[size 4]", "[size 4294967296, 4]", 12, 3, "a size in a unit's list is at most 4294967295: `4294967296` is more" },
+        .{ "[cycle day] [place", "[cycle day] [length 4294967296] [place", 14, 3, "a cycle's `length` is at most 4294967295: `4294967296` is more" },
         .{ "[until day 34] [per day]", "[per day]", 16, 3, "a calendar's part is a unit (`size`), a cycle (`cycle`) or a time fact it keeps (`until`, `since`, `drift`)" },
     };
     inline for (cases) |c| {
@@ -254,6 +256,12 @@ test "what only the whole calendar shows is said by tide's check, at its place" 
         defer b.deinit();
         try b.only(c[2], c[3], c[4]);
     }
+}
+
+test "a calendar with no unit is refused in words" {
+    var b = try build("facts (time):\n  turn:  int   (clock)\n== school (calendar)\n  [clock turn] [scope time]\n== ramen\n-> end\n");
+    defer b.deinit();
+    try b.only(3, 4, "the calendar does not hold together: it has no unit, a part with a `size`");
 }
 
 test "a calendar of more parts than one holds is refused, whatever a time names of them" {
@@ -511,7 +519,7 @@ test "a unit of as many sizes as a calendar takes is compiled and loaded; one mo
     defer gpa.free(more);
     var over = try build(more);
     defer over.deinit();
-    try over.only(3, 4, "the calendar does not hold together: a unit has more sizes than a calendar takes");
+    try over.only(3, 4, "the calendar does not hold together: a unit has more sizes than a calendar takes (4800)");
 }
 
 test "a story without its block, or with a damaged one, is refused before anything is kept" {
