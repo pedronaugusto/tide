@@ -461,6 +461,38 @@ test "a play is told what came due before it stops on a fact that is not written
     try std.testing.expectEqualStrings("ramen", told.news.items[0].name);
 }
 
+test "a clock tide keeps is moved in a play as far as it counts, a move past that refused and the play going on" {
+    var m, var out = try tools.Manuscript.build(gpa, &.{.{ .path = "school.river", .text = school ++
+        \\
+        \\== a
+        \\* Go.
+        \\  -> end
+        \\
+    }}, joined, .development);
+    defer m.deinit();
+    defer if (out) |*o| o.deinit(gpa);
+    const compiled = &(out orelse return error.TestStoryRefused);
+    var loaded: tools.walk.Loaded = undefined;
+    try loaded.init(gpa, compiled.graph, compiled.words);
+    defer loaded.deinit();
+    var p: tools.Play = undefined;
+    try p.init(gpa, &loaded, .{ .start = loaded.story.sectionNamed("a").?, .running = joined.running });
+    defer p.deinit();
+    const turn = loaded.story.factNamed("turn").?;
+    while (try p.next()) |_| {}
+    try p.give(.{ .advance = .{ .clock = turn, .by = 1 } });
+    while (try p.next()) |_| {}
+    try expect.failure(error.Refused, p.give(.{ .advance = .{ .clock = turn, .by = tide.Tide.max_tick } }));
+    try std.testing.expectEqualStrings("`turn` would pass what an int holds", p.refusal);
+    try std.testing.expect(p.waitingFor() == .choice);
+    try expect.equal(@as(i64, 1), loaded.memory.get(turn).int);
+    // and tide moves it on from there
+    try p.give(.{ .advance = .{ .clock = turn, .by = 4 } });
+    while (try p.next()) |_| {}
+    try expect.equal(@as(i64, 5), loaded.memory.get(turn).int);
+    try std.testing.expect(p.waitingFor() == .choice);
+}
+
 test "a schedule needs a calendar to mean" {
     var none = try build("== bus\n  [at day 3]\n-> end\n");
     defer none.deinit();

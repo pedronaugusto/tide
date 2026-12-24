@@ -187,7 +187,7 @@ that stood for several, `3 times from turn 27, told as one`), and the play tells
 interruption of the flow, or anew where the story had ended. A clock tide does not keep is moved by the play itself.
 Moving a clock is the play's own `:wait`, not a command of tide's: a `(clock)` fact is riverrun's, so a story with
 no calendar moves its clocks the same way, and where tide keeps the clock the play calls tide to move it, as the
-game does.
+game does. A move past what a clock counts is refused by the play, before tide is asked, as it is for any clock.
 
 The game's other call into tide that changes what a story tells is offered as the play's command `:cancel SCENE`:
 `cancelKey` of a section the story schedules, so it never comes due again (`! cancelled ramen`; refused once it

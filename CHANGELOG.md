@@ -41,6 +41,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - A calendar's facts written in part, the store refusing one, are all written the next time, one back at an earlier
   value among them.
 - `riverrun play` tells the scenes that came due before it stops on a fact that is not written.
+- `:wait` past what a clock counts is refused, and the play goes on, as for a clock tide does not keep; the play
+  stopped.
 - `Tide.init` that refuses a calendar, or runs out of memory, frees what it had made and returns the error.
 - A calendar's cycle may stand above the unit it goes round: the calendar and its schedules are kept the same.
 - A story's unit may have as many sizes as a calendar takes, 4,800, a four-hundred-year cycle of months: the block
