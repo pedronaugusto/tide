@@ -218,6 +218,6 @@ clock's tick to `maxInt(i64)` as a riverrun int; `next` searches a million units
 
 ## Napkin math
 
-A schedule is about 140 bytes (its slot, a heap entry, its place and its free-list room): 100,000 is about
-14 MB, all taken when tide is made. `advance` pops what is due in
-O(k log n) for k due, and a step with nothing due costs one comparison.
+A schedule is about 140 bytes with one clock (its slot, a heap entry, its place and its free-list room), and 24 more
+for each clock past the first, whose queue has room for them all: 100,000 on one clock is about 14 MB, all taken when
+tide is made. `advance` pops what is due in O(k log n) for k due, and a step with nothing due costs one comparison.
