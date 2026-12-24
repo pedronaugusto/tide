@@ -130,8 +130,9 @@ pub const Due = struct {
 
 pub const Advanced = struct {
     due: []const Due,
-    /// Ticks not yet advanced because the buffer filled: advance by them again to go on.
-    left: u64,
+    /// Null when the clock went its whole way and everything due by then is in `due`. Otherwise the buffer filled and
+    /// more is due: advance by this many ticks to go on, 0 where the clock is there already.
+    left: ?u64,
     /// Why the store refused a fact, null when every fact that changed was written. The clock has moved and `due` is
     /// what came due all the same; that fact and those after it keep what they held until the clock's next advance,
     /// by 0 ticks too, or `sync` writes them.
@@ -414,9 +415,17 @@ fn release(t: *Tide, slot: u32) void {
 
 // ---------------------------------------------------------------- moving time
 
-/// Moves `clock` on by `ticks`, returning what came due on the way in time order. If `out` fills, the clock
-/// stops where it is and `left` says how far it still has to go. An error is given before anything moves: a fact the
-/// store refuses is told in `unwritten`, beside what came due.
+/// Moves `clock` on by `ticks`, returning what came due on the way in time order. If `out` fills with more due, the
+/// clock stops where it is and `left` says how far it still has to go: a host goes on until it is null, with an `out`
+/// of one place at least.
+///
+///     var a = try t.advance(clock, ticks, &buf);
+///     while (true) {
+///         for (a.due) |d| play(d);
+///         a = try t.advance(clock, a.left orelse break, &buf);
+///     }
+///
+/// An error is given before anything moves: a fact the store refuses is told in `unwritten`, beside what came due.
 pub fn advance(t: *Tide, clock: ClockId, ticks: u64, out: []Due) Error!Advanced {
     try t.clockOk(clock);
     const c = &t.clocks[clock.raw()];
@@ -434,7 +443,7 @@ pub fn advance(t: *Tide, clock: ClockId, ticks: u64, out: []Due) Error!Advanced 
         n += 1;
     }
     c.now = target;
-    return .{ .due = out[0..n], .left = 0, .unwritten = t.refusal(clock) };
+    return .{ .due = out[0..n], .left = null, .unwritten = t.refusal(clock) };
 }
 
 // Writes the facts that changed with `clock`, and gives why the store refused one, if it did.

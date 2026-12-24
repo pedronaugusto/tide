@@ -9,6 +9,9 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `advance` and `elapse` give what came due when the store refuses a fact: `Advanced.unwritten` is why, null when every
   fact was written, where the call returned the error alone. An error is given before the clock moves. Read
   `unwritten` where the error was caught; the clock's next advance, or `sync`, writes what was not.
+- `Tide.Advanced.left` is null when everything due has come, and otherwise the ticks still to go, 0 where the clock is
+  there and more is due at that tick. A host loops on `while (a.left) |left|`, where `while (a.left > 0)` stopped short
+  of what a full buffer left at the last tick.
 - `snapshot.restore` tells a fact the store refuses in `Report.unwritten`, tide at the saved moment, where it returned
   the error alone. An error is given before anything changes.
 - `sync` returns `facts.SetError`, the store's errors alone.

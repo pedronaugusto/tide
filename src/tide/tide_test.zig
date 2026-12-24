@@ -215,7 +215,7 @@ test "a week skipped: each occurrence comes due once, in order, or once for all 
     _ = try t.every(clock, .{ .first = 3, .every = .{ .ticks = 4 }, .policy = .once }, 4);
     var buf: [32]Tide.Due = undefined;
     const got = try t.advance(clock, 7 * 4, &buf);
-    try expect.equal(@as(u64, 0), got.left);
+    try expect.equal(@as(?u64, null), got.left);
     var keys: [32]u64 = undefined;
     var ats: [32]u64 = undefined;
     for (got.due, 0..) |d, i| {
@@ -237,14 +237,36 @@ test "a full buffer stops the clock where it is, and the rest comes due on the n
     const a = try t.advance(clock, 100, &buf);
     try expect.equal(@as(usize, 2), a.due.len);
     try expect.equal(@as(u64, 30), t.now(clock));
-    try expect.equal(@as(u64, 70), a.left);
-    const b = try t.advance(clock, a.left, &buf);
+    try expect.equal(@as(?u64, 70), a.left);
+    const b = try t.advance(clock, a.left.?, &buf);
     try expect.equal(@as(u64, 30), b.due[0].at);
-    const c = try t.advance(clock, b.left, &buf);
+    const c = try t.advance(clock, b.left.?, &buf);
     try expect.equal(@as(usize, 1), c.due.len);
     try expect.equal(@as(u64, 50), c.due[0].at);
-    try expect.equal(@as(u64, 0), c.left);
+    try expect.equal(@as(?u64, null), c.left);
     try expect.equal(@as(u64, 100), t.now(clock));
+}
+
+test "a buffer that fills at the tick the clock was going to says more is due there" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }} });
+    defer t.deinit();
+    for (0..3) |i| _ = try t.at(clock, 10, i);
+    var buf: [2]Tide.Due = undefined;
+    const a = try t.advance(clock, 10, &buf);
+    try expect.equal(@as(usize, 2), a.due.len);
+    try expect.equal(@as(u64, 10), t.now(clock));
+    try expect.equal(@as(?u64, 0), a.left);
+    const b = try t.advance(clock, a.left.?, &buf);
+    try expect.equal(@as(usize, 1), b.due.len);
+    try expect.equal(@as(u64, 2), b.due[0].key);
+    try expect.equal(@as(?u64, null), b.left);
+    // so does an advance of no ticks over what was due already; a buffer filled by the last of it leaves nothing
+    for (0..4) |i| _ = try t.at(clock, 4, i);
+    const c = try t.advance(clock, 0, &buf);
+    try expect.equal(@as(?u64, 0), c.left);
+    const d = try t.advance(clock, c.left.?, &buf);
+    try expect.equal(@as(usize, 2), d.due.len);
+    try expect.equal(@as(?u64, null), d.left);
 }
 
 test "what came due is returned beside a fact the store refused, and the next advance writes what was not" {
@@ -263,15 +285,15 @@ test "what came due is returned beside a fact the store refused, and the next ad
     try expect.equal(error.OutOfMemory, a.unwritten.?);
     try expect.equal(@as(usize, 1), a.due.len);
     try expect.equal(@as(u64, 1), a.due[0].key);
-    try expect.equal(@as(u64, 2), a.left);
+    try expect.equal(@as(?u64, 2), a.left);
     try expect.equal(@as(u16, 2), s.of(slot));
     try expect.equal(@as(u16, 0), s.of(weekday));
     // on to Wednesday's morning, a slot written before Tuesday's afternoon was: it is written over the afternoon
     s.refuses = null;
-    const b = try t.advance(clock, a.left, &buf);
+    const b = try t.advance(clock, a.left.?, &buf);
     try std.testing.expect(b.unwritten == null);
     try expect.equal(@as(u64, 2), b.due[0].key);
-    try expect.equal(@as(u64, 0), b.left);
+    try expect.equal(@as(?u64, null), b.left);
     try expect.equal(@as(u16, 0), s.of(slot));
     try expect.equal(@as(u16, 2), s.of(weekday));
     // the clock's own fact, where the advance goes its whole way; no ticks more write it
@@ -309,8 +331,8 @@ test "two calendars on one clock: a moon beside the week" {
 fn catchUp(t: *Tide, elapsed: u64, buf: []Tide.Due) !usize {
     var a = try t.elapse(clock, elapsed, buf);
     var n = a.due.len;
-    while (a.left > 0) {
-        a = try t.advance(clock, a.left, buf);
+    while (a.left) |left| {
+        a = try t.advance(clock, left, buf);
         n += a.due.len;
     }
     return n;
@@ -522,8 +544,8 @@ test "any bytes restore or are refused, and a refusal changes nothing" {
                 },
             };
             var buf: [16]Tide.Due = undefined;
-            var left: u64 = 100;
-            while (left > 0) left = (try t.advance(clock, left, &buf)).left;
+            var left: ?u64 = 100;
+            while (left) |ticks| left = (try t.advance(clock, ticks, &buf)).left;
         }
     }.one, .{});
 }

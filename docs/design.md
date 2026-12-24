@@ -67,9 +67,10 @@ change:
 - **A jump** (sleep, wait, the next day) passes what came due in between. Each schedule says what then happens:
   `each` comes due once for each occurrence, in order; `once` comes due as one, at its first occurrence, with how
   many it stands for.
-- `advance` returns what came due in time order, into the host's buffer. If the buffer fills, the clock stops where
-  it is and the call says how far it still has to go; the host advances again by that, so the result is the same
-  as one call with room enough. A fact the store refuses is told beside what came due, never in its place: the clock
+- `advance` returns what came due in time order, into the host's buffer. If the buffer fills with more due, the clock
+  stops where it is and the call says how far it still has to go, 0 ticks where the rest is due at the tick it was
+  going to; the host advances again by that until the call says nothing is left, so the result is the same as one
+  call with room enough. A fact the store refuses is told beside what came due, never in its place: the clock
   has moved, and its next advance, or `sync`, writes what was not.
 
 What came due is the host's to record as facts. Nothing reads tide directly: riverrun and cairn read its facts, and
