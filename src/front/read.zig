@@ -243,8 +243,9 @@ const Reader = struct {
         return .{ .unit = .{ .calendar = ci, .unit = u } };
     }
 
-    // The first tick tag `t`'s words name on calendar `ci`: the first at or after its count's start where every
-    // place it names holds.
+    // The tick tag `t`'s words name on calendar `ci`: the first at or after its count's start where every place it
+    // names holds, and tick 0 where the clock starts inside that time. It is found in the calendar's own ticks, for
+    // the day a clock starts in begins before the clock does.
     fn instant(r: *Reader, ci: u8, t: *const ast.Tag) error{OutOfMemory}!?u64 {
         const c = r.cals.items[ci];
         const cal = &(c.calendar orelse return null);
@@ -252,16 +253,23 @@ const Reader = struct {
             .instant => |i| i,
             .problem => return r.judged(u64),
         };
-        var base: u64 = 0;
-        if (words.count) |count| base = cal.tickOf(count.unit, count.n) orelse {
-            try r.problem(t.key.span, "{s} {d} is before the calendar's start or past what a clock counts", .{ c.out.units[count.unit].name, count.n });
+        const start = cal.decl.start;
+        var own = cal.*;
+        own.decl.start = 0;
+        const from = if (words.count) |count| own.tickOf(count.unit, count.n) orelse {
+            try r.problem(t.key.span, "{s} {d} is past what a clock counts", .{ c.out.units[count.unit].name, count.n });
             return null;
-        };
-        if (words.len == 0) return base;
-        return cal.next(base, words.places()) catch {
+        } else start;
+        const at = if (words.len == 0) from else own.next(from, words.places()) catch {
             try r.problem(t.key.span, "the calendar has no such time", .{});
             return null;
         };
+        if (at >= start) return at - start;
+        // only a count reaches back before the start; what is named holds all through one of the finest unit named
+        const unit = finest(cal, words) orelse words.count.?.unit;
+        if (own.moment(at).counts[unit] == own.moment(start).counts[unit]) return 0;
+        try r.problem(t.key.span, "this time is before the clock starts", .{});
+        return null;
     }
 
     fn scheduleOf(r: *Reader, target: Target, tags: []const ast.Tag, span: Span) error{OutOfMemory}!void {
@@ -332,6 +340,19 @@ fn perTicks(c: Cal, tags: []const ast.Tag) ?u64 {
         .cycle => return null,
     };
     return ticks;
+}
+
+// The finest unit whose place, or a cycle of which, an instant names; null where it names a count alone.
+fn finest(cal: *const Calendar, words: written.Instant) ?u8 {
+    var unit: ?u8 = null;
+    for (words.places()) |w| {
+        const of = switch (w.what) {
+            .place => |u| u,
+            .cycle => |j| cal.decl.cycles[j].unit,
+        };
+        unit = @min(unit orelse of, of);
+    }
+    return unit;
 }
 
 fn unitNamed(units: []const block.Unit, name: []const u8) ?u8 {

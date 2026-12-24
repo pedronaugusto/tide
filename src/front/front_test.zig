@@ -177,6 +177,33 @@ test "a story that starts in the middle of a day finds its times from there" {
     try expect.equal(@as(u64, 6 * 4 - 2), a.due[0].at);
 }
 
+test "a time in the day a clock starts in is found from where that day begins" {
+    const started = try replaced(school, "[clock turn]", "[clock turn] [start 2]");
+    defer gpa.free(started);
+    // tick 0 is day 0's afternoon: its evening is the next, the day itself is the clock's first tick
+    const found = [_]struct { []const u8, u64 }{ .{ "[at day 0 evening]", 1 }, .{ "[at day 0 afternoon]", 0 }, .{ "[at day 0]", 0 }, .{ "[at day 0 sunday morning]", 6 * 4 - 2 }, .{ "[at day 1 morning]", 2 } };
+    for (found) |f| {
+        const text = try replaced(started, "[every week] [at sunday evening] [times 5]", f[0]);
+        defer gpa.free(text);
+        var b = try build(text);
+        defer b.deinit();
+        try expect.equal(@as(usize, 0), b.diags.errors());
+        const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+        var t = try tide.fromStory(gpa, &s, null, .{});
+        defer t.deinit();
+        var due: [2]tide.Due = undefined;
+        const a = try t.advance(t.clockNamed("turn").?, 100, &due);
+        try expect.equal(@as(usize, 1), a.due.len);
+        try expect.equal(f[1], a.due[0].at);
+    }
+    // its morning was over before the clock started
+    const over = try replaced(started, "[every week] [at sunday evening] [times 5]", "[at day 0 morning]");
+    defer gpa.free(over);
+    var b = try build(over);
+    defer b.deinit();
+    try b.only(20, 4, "this time is before the clock starts");
+}
+
 test "a time misnamed is refused by tide's judge, where its value is written" {
     const cases = .{
         .{ "at sunday evening", "at sundy evening", 20, 20, "`sundy` is not a place or a count of `school`" },
