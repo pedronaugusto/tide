@@ -20,6 +20,11 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `LoadOptions.room` is how many schedules the game holds on top of the story's own, where it counted the story's among
   them: give `fromStory` the game's number alone. A story loads with any number of schedules the compiler takes, in
   `riverrun play` too.
+- `Tide.Error` holds `NameTooLong`, and with it `LoadError`, `snapshot.Error` and what these calls return: `Tide.init`,
+  `Tide.advance`, `Tide.elapse`, `Tide.after`, `Tide.at`, `Tide.every`, `Tide.pause`, `Tide.setRate` and `Tide.take`.
+  A `switch` over every error needs a prong for it. `Tide.sync` returns none of them any more, as said above.
+- The checker's tags in `tide-compiler`'s `keys` that take a number (`size`, `start`, `length`, `offset`, `interval`,
+  `times`) take a whole one, 0 or more: a story that wrote `[start 1.5]` is refused where it is written.
 
 ### Added
 
@@ -59,8 +64,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `BadSnapshot`, and changes nothing.
 - A recurrence in a calendar's units whose next occurrence no count holds comes due no more.
 - A story that declares more than 32 `(clock)` facts is refused by the checker, at the first past them.
-- A tag of tide's that takes a number (`size`, `start`, `length`, `offset`, `interval`, `times`) takes a whole one, 0
-  or more, and any other is refused where it is written; so is a schedule whose step is past what a clock counts.
+- A schedule whose step is past what a clock counts is refused where it is written.
 - A schedule of one time past what a clock counts is refused by the checker, as a recurrence's first is.
 
 ## [0.1.1] - 2026-12-20
