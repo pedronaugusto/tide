@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
 ### Breaking
 
 - `advance` and `elapse` give what came due when the store refuses a fact: `Advanced.unwritten` is why, null when every
@@ -31,6 +33,10 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `tide.snapshot.Report.missing_schedules`: the schedules a patched story declares that the saved one did not. They
   come due as declared, from the saved moment on.
 - `Tide.declared`, the schedules the story declares, and `Tide.Declared`.
+
+### Changed
+
+- Pins aegis 0.6.0 and riverrun 0.2.0.
 
 ### Fixed
 
