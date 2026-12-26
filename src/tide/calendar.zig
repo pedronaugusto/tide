@@ -88,6 +88,8 @@ pub const Want = struct {
     value: u64,
 };
 
+/// A clock's ticks read as days, months and whatever else a game counts in: units
+/// of the sizes `decl` gives them, and cycles beside them, as a week is.
 pub const Calendar = struct {
     decl: Decl,
     /// For each unit of repeating sizes, the running sums of its list, one longer than the list.

@@ -31,7 +31,9 @@ pub const max_room = 1 << 20;
 /// The furthest a clock counts: a clock fact is a riverrun int.
 pub const max_tick = schedule.max_tick;
 
+/// Which clock of a `Tide`: its place among those it was made with, from 0.
 pub const ClockId = aegis.id.Id(enum { clock }, u8);
+/// Which calendar of a `Tide`: its place among those it was made with, from 0.
 pub const CalendarId = aegis.id.Id(enum { calendar }, u8);
 
 pub const Error = error{

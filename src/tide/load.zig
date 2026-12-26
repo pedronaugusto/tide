@@ -12,12 +12,14 @@ const Tide = @import("Tide.zig");
 const story = riverrun.story;
 const facts = riverrun.facts;
 
+/// How much `fromStory` leaves room for beyond what the story declares.
 pub const Options = struct {
     /// How many schedules the game may hold at once on top of the story's own, which always have their room.
     /// `RoomTooLarge` where the two together are past `Tide.max_room`.
     room: u32 = 1024,
 };
 
+/// What `fromStory` can fail with.
 pub const Error = Tide.Error || block.Error || error{
     /// The story has no tide block: nothing in it declares time.
     NoTime,

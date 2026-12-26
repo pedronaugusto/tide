@@ -7,6 +7,9 @@ const std = @import("std");
 const expect = @import("shakedown").expect;
 const aegis = @import("aegis");
 
+/// How fast a clock runs against the host's elapsed time. The part of a tick left
+/// over is carried to the next `elapse`, so many short ones reach what a long one
+/// does.
 pub const Rate = struct {
     /// Ticks gained for every `per` units of elapsed time.
     ticks: u32,

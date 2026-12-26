@@ -26,6 +26,8 @@ pub const Every = union(enum) {
     units: struct { calendar: u8, unit: u8, n: u64 },
 };
 
+/// Something that comes due again and again: when first, how often, and how many
+/// times.
 pub const Recurrence = struct {
     /// The tick of the first occurrence.
     first: u64,
