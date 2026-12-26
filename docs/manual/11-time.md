@@ -1,5 +1,45 @@
 # 11. Time
 
+A game's time is kept by tide, a package the game builds in beside riverrun. With it in, a story can hold a calendar
+and scenes that come due.
+
+## Add tide
+
+tide stands on riverrun. In the game's folder, each at this release:
+
+```text
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.2.2"
+```
+
+In the game's vocabulary, among its packages:
+
+```zig
+const riverrun = @import("riverrun-compiler");
+const tide = @import("tide-compiler");
+```
+
+```zig
+pub const packages: []const riverrun.Package = &.{tide.package};
+```
+
+In the game's build, handed to the story:
+
+```zig
+const river = b.dependency("riverrun", riverrun.building(b));
+const time = @import("tide").compiler(b.dependency("tide", riverrun.building(b))) orelse return;
+const story = riverrun.addStory(b, river, .{
+    .files = &.{b.path("story/main.river")},
+    .vocabulary = b.path("src/vocabulary.zig"),
+    .packages = &.{.{ .name = "tide-compiler", .module = time }},
+});
+```
+
+These are rows of a small whole game, [docs/game](../game). The [guide](../guide.md) goes on from here, for the
+programmer; the rest of this chapter is the writer's.
+
+## The landing by the clock
+
 Ada makes her last crossing in the evening, every day. On Saturday mornings the market boat comes down from the
 mill, and in four days the fair opens on the far bank. The game keeps the time, moving its clock on as the player
 plays; the story says what the hours are called, and what happens when.
@@ -29,8 +69,8 @@ ADA: Last ferry over! Last one tonight!
 
 That is from `stories/11/landing.river`, the landing at Hollin by the clock.
 
-A game's time is kept by tide, a package the game builds in beside riverrun, and this chapter is tide's: it lives in
-tide's repository, beside the stories it shows. Everything else in it is the language of
+This chapter is tide's: it lives in tide's repository, beside the stories it shows. Everything else in it is the
+language of
 [the manual](https://github.com/pedronaugusto/riverrun/blob/main/docs/manual/README.md), used as the earlier chapters
 teach it.
 
@@ -248,34 +288,13 @@ written.
 
 ## For the programmer who wires the game
 
-The game's vocabulary registers tide. This is the vocabulary these stories are written for,
-[stories/vocabulary.zig](stories/vocabulary.zig), whole:
+The vocabulary these stories are written for is the small game's,
+[docs/game/src/vocabulary.zig](../game/src/vocabulary.zig). Its `packages` lists `tide.package`, which brings the
+`calendar` kind, the schedule tags, tide's checks and the block it compiles into the story.
 
-```zig
-//! The vocabulary of the game the time chapter's stories are written for:
-//! the ferry at Hollin, as riverrun's manual has it, with tide registered so
-//! that a story may keep a calendar and schedule its scenes. Your game has
-//! its own.
-
-const riverrun = @import("riverrun-compiler");
-const tide = @import("tide-compiler");
-
-// the game's subtitles hold 100 columns, and its choices 40
-const width: riverrun.check.Width = .{ .line = 100, .choice = 40 };
-
-pub const options: riverrun.check.Options = .{ .width = width };
-
-// the packages the game runs: tide, for its time
-pub const packages: []const riverrun.Package = &.{tide.package};
-```
-
-`packages` lists `tide.package`, which brings the `calendar` kind, the schedule tags, tide's checks and the block it
-compiles into the story. The game's build hands tide's compiler side to riverrun's `addStory` as `tide-compiler`,
-`tide.compiler(b.dependency("tide", riverrun.building(b)))`, as [tide's README](../../README.md) says and
-[chapter 7](https://github.com/pedronaugusto/riverrun/blob/main/docs/manual/07-the-games-vocabulary.md#the-build)
-shows for riverrun. The game loads the story's calendar with `tide.fromStory`, moves its clocks with `advance` (or by
-its own elapsed time, at a rate), and tells each scene that comes due, as [tide's design](../design.md) says. In
-tide's folder `bay manual` builds the `riverrun` program with this vocabulary into `zig-out/bin`.
+How the game loads the calendar, moves its clocks and tells each scene that comes due is in the [guide](../guide.md);
+why it is so is in [tide's design](../design.md). In tide's folder `bay manual` builds the `riverrun` program with
+this vocabulary into `zig-out/bin`.
 
 ## A week at the landing
 

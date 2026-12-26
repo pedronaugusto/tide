@@ -1,5 +1,6 @@
 const std = @import("std");
 const riverrun = @import("riverrun");
+const zon = @import("build.zig.zon");
 
 /// What a host that depends on tide builds: the `tide` module, on riverrun's runtime. tide's compiler side,
 /// `tide-compiler`, is `compiler`'s to make, on first ask, so a game that only keeps time never fetches riverrun's
@@ -65,6 +66,9 @@ pub fn dev(b: *std.Build, tools: type) void {
     const told = b.dependency("riverrun", .{ .target = target, .optimize = optimize });
     docs(b, told, test_step) orelse return;
     manualTests(b, told, test_step) orelse return;
+    test_step.dependOn(usageTest(b, package));
+    test_step.dependOn(gameTest(b, package));
+    pinnedTest(b, package, test_step);
     tools.preflight.addCi(b, package.builder, .{ .tests = test_step });
 }
 
@@ -72,7 +76,24 @@ pub fn dev(b: *std.Build, tools: type) void {
 /// development, and every story the documents show rows of one of them.
 const documented = struct {
     const stories = [_][]const u8{"src/front/testdata/school.river"};
-    const documents = [_][]const u8{ "docs/design.md", "src/front/written.zig", "src/front/vocabulary.zig" };
+    const documents = [_][]const u8{ "docs/design.md", "src/front/written.zig", "src/front/vocabulary.zig", "README.md" };
+};
+
+/// The README's program: `usageTest` builds and runs it.
+const usage = struct {
+    const program = "docs/examples/usage.zig";
+    /// What it prints.
+    const played = "docs/examples/usage.txt";
+};
+
+/// A whole game that keeps its time with tide, as one that fetched tide builds it: `gameTest` builds and runs it, and
+/// the guide and the manual's chapter show rows of it.
+const game = struct {
+    const story = "docs/game/story/main.river";
+    const vocabulary = "docs/game/src/vocabulary.zig";
+    const sources = [_][]const u8{ "docs/game/build.zig", vocabulary, "docs/game/src/main.zig" };
+    /// What it prints.
+    const played = "docs/game/played.txt";
 };
 
 /// What `riverrun play` writes for the school year under `tools/testdata/school.play`.
@@ -142,24 +163,26 @@ fn docs(b: *std.Build, told: *std.Build.Dependency, test_step: *std.Build.Step) 
     cancelled.expectExitCode(1);
     cancelled.expectStdOutEqual(cancelled_played);
     test_step.dependOn(&cancelled.step);
-    const excerpts = riverrun.addExcerptsTest(b, told, .{ .package = package.builder, .stories = &documented.stories, .documents = &documented.documents }) orelse return null;
+    const excerpts = riverrun.addExcerptsTest(b, told, .{ .package = package.builder, .stories = &documented.stories, .documents = &documented.documents, .sources = &.{usage.program}, .texts = &.{usage.played} }) orelse return null;
     test_step.dependOn(&b.addRunArtifact(excerpts).step);
 }
 
-/// The chapter of riverrun's manual that is tide's, time: the stories it shows, the runs of the program it shows and
-/// the stories the checker refuses in them, kept as riverrun's manual keeps its chapters (its README, "How this
-/// manual is kept"). Every story under `stories/` checks and prints nothing.
+/// The runs the manual's time chapter shows, for a package that adds to riverrun's program.
+pub const manual_runs = [_]riverrun.ShownRun{
+    .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "--wait", "6", "-i", ":facts", "-i", "2", "landing.river" }, .output = "morning.transcript" },
+    .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "-i", "1", "-i", ":wait 18", "landing.river" }, .output = "bench.transcript" },
+    .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "-i", "2", "-i", ":cancel last_ferry", "-i", ":wait 24", "-i", ":cancel last_ferry", "landing.river" }, .output = "cancelled.transcript", .status = 1 },
+    .{ .dir = "docs/manual/mistakes/11", .args = &.{ "check", "landing.river" }, .output = "landing.diagnostics", .status = 1 },
+    .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "--script", "week.play", "landing.river" }, .output = "week.transcript" },
+};
+
+/// The chapter of riverrun's manual that is tide's, time, and the guide for the programmer: the stories they show and
+/// the runs of the program (`manual_runs`), with the stories the checker refuses in them, kept as riverrun's manual
+/// keeps its chapters (its README, "How this manual is kept"), for the vocabulary of the game in `docs/game`. Every
+/// story here checks and prints nothing.
 const manual = struct {
-    const vocabulary = "docs/manual/stories/vocabulary.zig";
-    const documents = [_][]const u8{"docs/manual/11-time.md"};
-    const stories = [_][]const u8{"docs/manual/stories/11/landing.river"};
-    const runs = [_]riverrun.ShownRun{
-        .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "--wait", "6", "-i", ":facts", "-i", "2", "landing.river" }, .output = "morning.transcript" },
-        .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "-i", "1", "-i", ":wait 18", "landing.river" }, .output = "bench.transcript" },
-        .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "-i", "2", "-i", ":cancel last_ferry", "-i", ":wait 24", "-i", ":cancel last_ferry", "landing.river" }, .output = "cancelled.transcript", .status = 1 },
-        .{ .dir = "docs/manual/mistakes/11", .args = &.{ "check", "landing.river" }, .output = "landing.diagnostics", .status = 1 },
-        .{ .dir = "docs/manual/stories/11", .args = &.{ "play", "--script", "week.play", "landing.river" }, .output = "week.transcript" },
-    };
+    const documents = [_][]const u8{ "docs/manual/11-time.md", "docs/guide.md" };
+    const stories = [_][]const u8{ "docs/manual/stories/11/landing.river", game.story };
 };
 
 // The manual's stories checked, each printing nothing; its runs pinned; what its chapter shows held to them: in the
@@ -168,7 +191,7 @@ fn manualTests(b: *std.Build, told: *std.Build.Dependency, tests: *std.Build.Ste
     const package = b.dependency("tide", riverrun.building(b));
     const river = b.dependency("riverrun", riverrun.building(b));
     const program = riverrun.addProgram(b, river, .{
-        .vocabulary = package.path(manual.vocabulary),
+        .vocabulary = package.path(game.vocabulary),
         .packages = &.{.{ .name = "tide-compiler", .module = compiler(package) orelse return null }},
     });
     b.step("manual", "The riverrun program the manual's stories are written for, into zig-out/bin").dependOn(&b.addInstallArtifact(program, .{}).step);
@@ -179,22 +202,76 @@ fn manualTests(b: *std.Build, told: *std.Build.Dependency, tests: *std.Build.Ste
         clean.expectStdOutEqual("");
         test_step.dependOn(&clean.step);
     }
-    riverrun.addShownRuns(b, test_step, program, package.builder, &manual.runs);
+    riverrun.addShownRuns(b, test_step, program, package.builder, &manual_runs);
     // a story the chapter shows the checker warn about checks too, and a ```river block may show it
     var checked: std.ArrayList([]const u8) = .empty;
     checked.appendSlice(b.allocator, &manual.stories) catch @panic("OOM");
-    for (manual.runs) |r| if (r.status == 0 and std.mem.eql(u8, r.args[0], "check")) for (r.args[1..]) |a| {
+    for (manual_runs) |r| if (r.status == 0 and std.mem.eql(u8, r.args[0], "check")) for (r.args[1..]) |a| {
         if (std.mem.endsWith(u8, a, ".river")) checked.append(b.allocator, b.pathJoin(&.{ r.dir, a })) catch @panic("OOM");
     };
     const excerpts = riverrun.addExcerptsTest(b, told, .{
         .package = package.builder,
         .stories = checked.items,
         .documents = &manual.documents,
-        .runs = &manual.runs,
-        .sources = &.{manual.vocabulary},
+        .runs = &manual_runs,
+        .sources = &game.sources,
+        // the line that fetches tide is the README's, and what the game prints its own run's
+        .texts = &.{ "README.md", game.played },
         .every = true,
     }) orelse return null;
     test_step.dependOn(&b.addRunArtifact(excerpts).step);
+}
+
+// The README's program built and run; what it prints is pinned.
+fn usageTest(b: *std.Build, package: *std.Build.Dependency) *std.Build.Step {
+    const runtime = package.module("tide");
+    const run = b.addRunArtifact(b.addExecutable(.{ .name = "tide-usage", .root_module = b.createModule(.{
+        .root_source_file = package.path(usage.program),
+        .target = runtime.resolved_target,
+        .optimize = runtime.optimize,
+        .imports = &.{.{ .name = "tide", .module = runtime }},
+    }) }));
+    run.addCheck(.{ .expect_stdout_snapshot = package.path(usage.played) });
+    run.expectExitCode(0);
+    return &run.step;
+}
+
+// The pages that fetch the riverrun tide stands on, held to the release the manifest pins.
+fn pinnedTest(b: *std.Build, package: *std.Build.Dependency, test_step: *std.Build.Step) void {
+    const version = comptime version: {
+        // `riverrun-<version>-<digest>`
+        var parts = std.mem.splitScalar(u8, zon.dependencies.riverrun.hash, '-');
+        _ = parts.next();
+        break :version parts.next().?;
+    };
+    for ([_][]const u8{ "README.md", "docs/guide.md", "docs/manual/11-time.md" }) |page| {
+        const held = b.addCheckFile(package.path(page), .{ .expected_matches = &.{"zig fetch --save \"git+https://github.com/pedronaugusto/riverrun#v" ++ version ++ "\"\n"} });
+        held.setName(b.fmt("{s} fetches the riverrun build.zig.zon pins, {s}", .{ page, version }));
+        test_step.dependOn(&held.step);
+    }
+}
+
+// The game in `docs/game` built and played by plain `zig build`, against tide as a fetch brings it: a copy of what its
+// manifest's `.paths` lists, and nothing else of this tree. What it prints is pinned.
+fn gameTest(b: *std.Build, package: *std.Build.Dependency) *std.Build.Step {
+    const files = b.addWriteFiles();
+    inline for (zon.paths) |path| {
+        const file = comptime std.mem.eql(u8, path, "LICENSE") or std.mem.findScalar(u8, path, '.') != null;
+        if (file) _ = files.addCopyFile(package.path(path), path) else _ = files.addCopyDirectory(package.path(path), path, .{});
+    }
+    for ([_][]const u8{ "docs/game/build.zig", "docs/game/build.zig.zon" }) |path| _ = files.addCopyFile(package.path(path), path);
+    for ([_][]const u8{ "docs/game/src", "docs/game/story" }) |path| _ = files.addCopyDirectory(package.path(path), path, .{});
+    const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "run", "-j2", "--cache-dir" });
+    run.setName("the game in docs/game");
+    run.setCwd(files.getDirectory().path(b, "docs/game"));
+    run.addDirectoryArg2(package.path(".zig-cache/game"), .{});
+    run.addArg("--pkg-dir");
+    run.addDirectoryArg2(package.path(".zig-cache/game/packages"), .{});
+    run.addArg("--prefix");
+    run.addDirectoryArg2(package.path(".zig-cache/game/installed"), .{});
+    run.addCheck(.{ .expect_stdout_snapshot = package.path(game.played) });
+    run.expectExitCode(0);
+    return &run.step;
 }
 
 // The school year through `addStory`, its compiler and tide's compiler side on one riverrun for the machine doing

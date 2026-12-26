@@ -1,0 +1,26 @@
+// The landing at Hollin: Ada's last ferry every evening, and a fog the game sends.
+cast:
+  ada   "Ada"   keeps the ferry
+
+facts (world):
+  hour: int   (clock)          // the game's clock: an hour a tick
+
+== hollin (calendar)
+  [clock hour] [scope world]
+= watch
+  [size 6] [place part] [names night, morning, afternoon, evening]
+= day
+  [size 4] [count day]
+
+== landing
+The landing is dark, and the boat tied up under the lantern.
+-> end
+
+== last_ferry
+  [every day] [at evening] [policy once]
+ADA: Last ferry over! Last one tonight!
+-> end
+
+== fog
+Fog comes down the river, and the far bank is gone.
+-> end

@@ -1,7 +1,6 @@
-//! The vocabulary of the game the time chapter's stories are written for:
-//! the ferry at Hollin, as riverrun's manual has it, with tide registered so
-//! that a story may keep a calendar and schedule its scenes. Your game has
-//! its own.
+//! The vocabulary of the ferry at Hollin with tide registered, so that a
+//! story may keep a calendar and schedule its scenes. The stories of the
+//! manual's time chapter are written for it. Your game has its own.
 
 const riverrun = @import("riverrun-compiler");
 const tide = @import("tide-compiler");

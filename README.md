@@ -19,15 +19,65 @@ tide keeps a game's time: its clocks, its calendars and what is scheduled, as ri
   by tide, the calendar's facts follow it, and each schedule that comes due on the way is told and its scene
   played.
 
-The design is [docs/design.md](docs/design.md). A writer learns time from riverrun's manual, whose chapter on it is
-tide's: [docs/manual/11-time.md](docs/manual/11-time.md).
+A programmer starts with the guide, [docs/guide.md](docs/guide.md). A writer learns time from riverrun's manual,
+whose chapter on it is tide's: [docs/manual/11-time.md](docs/manual/11-time.md). The design is
+[docs/design.md](docs/design.md).
 
 ## Install
 
-Requires Zig 0.17.1. Fetch with `zig fetch --save git+https://github.com/pedronaugusto/tide`. The runtime is the
-`tide` module, on aegis and riverrun. A story's build that writes calendars and schedules in its `.river` files lists
-`tide.package` in its vocabulary and hands `tide.compiler(dep)` to riverrun's `addStory` as the `tide-compiler`
-package, both on the riverrun the build stands on.
+Requires Zig 0.17.1. tide stands on riverrun, each at this release:
+
+```sh
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.2.2"
+```
+
+The runtime is the `tide` module, on aegis and riverrun. A story's build that writes calendars and schedules in its
+`.river` files lists `tide.package` in its vocabulary and hands `tide.compiler(dep)` to riverrun's `addStory` as the
+`tide-compiler` package, both on the riverrun the build stands on.
+
+## Usage
+
+```zig
+const std = @import("std");
+const tide = @import("tide");
+
+pub fn main(init: std.process.Init) !void {
+    var buffer: [256]u8 = undefined;
+    var stdout = std.Io.File.stdout().writer(init.io, &buffer);
+
+    // a clock that ticks by the hour, and a calendar that reads it in days
+    const hour: tide.ClockId = .fromRaw(0);
+    const hollin: tide.CalendarId = .fromRaw(0);
+    var time: tide.Tide = try .init(init.gpa, .{
+        .clocks = &.{.{ .name = "hour" }},
+        .calendars = &.{.{ .clock = hour, .decl = .{ .name = "hollin", .units = &.{ .{ .name = "hour", .size = .{ .fixed = 1 } }, .{ .name = "day", .size = .{ .fixed = 24 } } } } }},
+    });
+    defer time.deinit();
+
+    // the last ferry leaves at six in the evening, every day
+    const last_ferry = 1;
+    _ = try time.every(hour, .{ .first = 18, .every = .{ .ticks = 24 } }, last_ferry);
+
+    // the game moves its clock on by two days
+    var room: [8]tide.Due = undefined;
+    for ((try time.advance(hour, 48, &room)).due) |due| {
+        const at = time.calendar(hollin).moment(due.at);
+        try stdout.interface.print("day {d}, hour {d}: the last ferry\n", .{ at.counts[1], at.places[0] });
+    }
+    try stdout.interface.flush();
+}
+```
+
+It prints:
+
+```text
+day 0, hour 18: the last ferry
+day 1, hour 18: the last ferry
+```
+
+A story can declare the calendar and the schedules itself, and have a scene told as it comes due. [docs/game](docs/game)
+is a small whole game that does, with its build and its vocabulary: `zig build run` there plays it.
 
 ## Scope
 

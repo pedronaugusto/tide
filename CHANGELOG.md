@@ -4,8 +4,19 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/game`, a small whole game that keeps its time with tide, and [docs/guide.md](docs/guide.md), which goes
+  through it: add tide, move the clock, schedule a scene, save.
+- The README has a Usage, a short program.
+- The package carries the stories of the manual's time chapter (`docs/manual/stories`, `docs/manual/mistakes`), and
+  its build the runs the chapter shows, `manual_runs`, for a package that adds to riverrun's program.
+
 ### Changed
 
+- Pins riverrun 0.2.2.
+- The README's fetch lines name the release, and the release of riverrun it stands on.
+- The manual's time chapter opens with what puts tide in a game.
 - Every name a module exports has a doc comment.
 
 ## [0.2.1] - 2026-12-25
