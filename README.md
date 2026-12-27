@@ -28,7 +28,7 @@ whose chapter on it is tide's: [docs/manual/11-time.md](docs/manual/11-time.md).
 Requires Zig 0.17.1. tide stands on riverrun, each at this release:
 
 ```sh
-zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.3"
 zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.2.2"
 ```
 

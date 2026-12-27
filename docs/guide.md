@@ -9,7 +9,7 @@ every evening. `zig build run` there plays it. What a writer does with time is
 tide stands on riverrun, each at this release:
 
 ```text
-zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.2"
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.3"
 zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.2.2"
 ```
 
