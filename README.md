@@ -44,7 +44,7 @@ const tide = @import("tide");
 
 pub fn main(init: std.process.Init) !void {
     var buffer: [256]u8 = undefined;
-    var stdout = std.Io.File.stdout().writer(init.io, &buffer);
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &buffer);
 
     // a clock that ticks by the hour, and a calendar that reads it in days
     const hour: tide.ClockId = .fromRaw(0);
