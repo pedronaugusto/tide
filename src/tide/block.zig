@@ -19,7 +19,7 @@ const aegis = @import("aegis");
 /// The block's name in a compiled story.
 pub const name = "tide";
 /// Bumped when a record changes; a reader refuses another.
-pub const version: u32 = 1;
+pub const version: u32 = 2;
 
 /// A fact or section that is not there.
 pub const none16: u16 = 0xFFFF;
@@ -30,6 +30,10 @@ pub const max_derived = 256;
 pub const max_schedules = 1 << 16;
 /// As a calendar holds them: a calendar that holds together is written and read whole.
 pub const max_sizes = calendar.max_sizes;
+/// The most sets of places in one list: the ways of saying what a cycle leaves out.
+pub const max_sets = 64;
+/// The most places in one set.
+pub const max_wants = 32;
 
 pub const Error = error{
     /// The bytes are not a block this reader wrote: cut short, too long, a count past its bound, an unknown tag.
@@ -72,6 +76,9 @@ pub const Cycle = struct {
     length: u32,
     offset: u32,
     place: u16 = none16,
+    /// The units it does not count, as `calendar.Cycle.outside`. Where there are any, its place's values are one more
+    /// than its length.
+    outside: []const []const calendar.Want = &.{},
 };
 
 pub const Per = union(enum) { ticks: u64, unit: struct { calendar: u8, unit: u8 } };
@@ -164,6 +171,29 @@ const Writer = struct {
             try w.int(u32, y.length);
             try w.int(u32, y.offset);
             try w.int(u16, y.place);
+            try w.sets(y.outside);
+        }
+    }
+
+    fn sets(w: *Writer, list: []const []const calendar.Want) error{OutOfMemory}!void {
+        aegis.assert.invariant(list.len <= max_sets, "a list holds at most max_sets sets of places, as the compiler builds it");
+        try w.int(u8, @intCast(list.len)); // safe: asserted above
+        for (list) |wants| {
+            aegis.assert.invariant(wants.len <= max_wants, "a set holds at most max_wants places, as the compiler builds it");
+            try w.int(u8, @intCast(wants.len)); // safe: asserted above
+            for (wants) |want| {
+                switch (want.what) {
+                    .place => |u| {
+                        try w.int(u8, 0);
+                        try w.int(u8, u);
+                    },
+                    .cycle => |j| {
+                        try w.int(u8, 1);
+                        try w.int(u8, j);
+                    },
+                }
+                try w.int(u64, want.value);
+            }
         }
     }
 
@@ -280,10 +310,24 @@ const Reader = struct {
             u.count = try r.int(u16);
         }
         const cycles = try arena.alloc(Cycle, try r.count(u8, calendar.max_cycles));
-        for (cycles) |*y| y.* = .{ .name = try r.str(), .unit = try r.int(u8), .length = try r.int(u32), .offset = try r.int(u32), .place = try r.int(u16) };
+        for (cycles) |*y| y.* = .{ .name = try r.str(), .unit = try r.int(u8), .length = try r.int(u32), .offset = try r.int(u32), .place = try r.int(u16), .outside = try r.sets(arena) };
         c.units = units;
         c.cycles = cycles;
         return c;
+    }
+
+    fn sets(r: *Reader, arena: std.mem.Allocator) Error![]const []const calendar.Want {
+        const list = try arena.alloc([]const calendar.Want, try r.count(u8, max_sets));
+        for (list) |*set| {
+            const wants = try arena.alloc(calendar.Want, try r.count(u8, max_wants));
+            for (wants) |*want| want.* = .{ .what = switch (try r.int(u8)) {
+                0 => .{ .place = try r.int(u8) },
+                1 => .{ .cycle = try r.int(u8) },
+                else => return error.Malformed,
+            }, .value = try r.int(u64) };
+            set.* = wants;
+        }
+        return list;
     }
 
     fn per(r: *Reader) Error!Per {
@@ -336,7 +380,7 @@ test "a plan reads back as it was written" {
         .calendars = &.{.{ .section = 7, .clock = 0, .start = 2, .units = &.{
             .{ .name = "slot", .size = .{ .fixed = 1 }, .place = 4 },
             .{ .name = "month", .size = .{ .cycle = &.{ 31, 28 } }, .count = 5 },
-        }, .cycles = &.{.{ .name = "week", .unit = 1, .length = 7, .offset = 3, .place = 6 }} }},
+        }, .cycles = &.{.{ .name = "week", .unit = 1, .length = 7, .offset = 3, .place = 6, .outside = &.{&.{ .{ .what = .{ .place = 0 }, .value = 5 }, .{ .what = .{ .cycle = 1 }, .value = 2 } }} }} }},
         .derived = &.{
             .{ .fact = 8, .what = .{ .until = .{ .clock = 0, .at = 136, .per = .{ .unit = .{ .calendar = 0, .unit = 1 } } } } },
             .{ .fact = 9, .what = .{ .drift = .{ .a = 0, .b = 0, .per = 4 } } },
@@ -350,6 +394,7 @@ test "a plan reads back as it was written" {
     try std.testing.expectEqualStrings("month", back.calendars[0].units[1].name);
     try expect.equal(@as(u32, 28), back.calendars[0].units[1].size.cycle[1]);
     try expect.equal(@as(u32, 3), back.calendars[0].cycles[0].offset);
+    try expect.equalDeep(plan.calendars[0].cycles[0].outside, back.calendars[0].cycles[0].outside);
     try expect.equal(@as(u64, 136), back.derived[0].what.until.at);
     try expect.equal(@as(u64, 4), back.derived[1].what.drift.per);
     try expect.equal(@as(?u64, 5), back.schedules[0].times);

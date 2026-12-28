@@ -137,7 +137,7 @@ const Reader = struct {
         for (s.parts) |p| switch (written.what(p.node)) {
             .cycle => {
                 if (cycles.items.len == tide.calendar.max_cycles) return r.problem(p.node.name.span, "a calendar holds at most {d} cycles", .{tide.calendar.max_cycles});
-                const y = try r.cycleOf(id, p, units.items) orelse {
+                const y = try r.cycleOf(s, id, p, units.items) orelse {
                     whole = false;
                     continue;
                 };
@@ -164,7 +164,7 @@ const Reader = struct {
             .cycle => |sizes| .{ .cycle = sizes },
         }, .names = written.names(written.nth(s.node, .unit, i).?) };
         const cycles = try r.a.alloc(tide.calendar.Cycle, out.cycles.len);
-        for (cycles, out.cycles, 0..) |*y, o, j| y.* = .{ .name = o.name, .unit = o.unit, .length = o.length, .offset = o.offset, .names = written.names(written.nth(s.node, .cycle, j).?) };
+        for (cycles, out.cycles, 0..) |*y, o, j| y.* = .{ .name = o.name, .unit = o.unit, .length = o.length, .offset = o.offset, .names = written.names(written.nth(s.node, .cycle, j).?), .outside = o.outside };
         return Calendar.init(r.gpa, .{ .name = s.name, .units = units, .cycles = cycles, .start = out.start }) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
@@ -193,7 +193,7 @@ const Reader = struct {
     }
 
     // A cycle's length is its `length`, else how many `names` its places have.
-    fn cycleOf(r: *Reader, id: sym.SectionId, p: sym.Part, units: []const block.Unit) error{OutOfMemory}!?block.Cycle {
+    fn cycleOf(r: *Reader, s: sym.Section, id: sym.SectionId, p: sym.Part, units: []const block.Unit) error{OutOfMemory}!?block.Cycle {
         const over = tagOf(p.node.tags, "cycle").?;
         var y: block.Cycle = .{ .name = p.name, .unit = 0, .length = 0, .offset = 0 };
         y.unit = unitNamed(units, only(over)) orelse return r.judged(block.Cycle);
@@ -212,6 +212,18 @@ const Reader = struct {
         // an offset past a u32 is past any length, which `Calendar.init` refuses
         if (tagOf(p.node.tags, "offset")) |t| y.offset = std.math.cast(u32, number(only(t)) orelse return r.judged(block.Cycle)) orelse std.math.maxInt(u32);
         if (tagOf(p.node.tags, "place")) |t| y.place = r.kept(id, only(t)) orelse block.none16;
+        if (tagOf(p.node.tags, "outside")) |t| {
+            if (t.values.len > block.max_sets) {
+                try r.problem(t.key.span, "a cycle leaves out at most {d} times", .{block.max_sets});
+                return null;
+            }
+            const sets = try r.a.alloc([]const tide.calendar.Want, t.values.len);
+            for (sets, t.values) |*set, v| switch (try written.outside(r.a, s.node, y.unit, v)) {
+                .instant => |i| set.* = try r.a.dupe(tide.calendar.Want, i.places()),
+                .problem => return r.judged(block.Cycle),
+            };
+            y.outside = sets;
+        }
         return y;
     }
 
@@ -377,6 +389,8 @@ fn describe(err: tide.calendar.Error) []const u8 {
         error.TooManyUnits, error.TooManyCycles => "it has more units or cycles than a calendar takes",
         error.NamesDoNotFit => "a unit's names are not one for each of its places in the next unit, or a cycle's for each of its length",
         error.BadCycle => "a cycle is of length zero, or starts past its end",
+        error.BadOutside => "what a cycle leaves out never comes, or is all there is",
+        error.TooManyOutside => std.fmt.comptimePrint("a cycle leaves out more times than a calendar takes ({d}) before its units come round", .{tide.calendar.max_outside}),
         error.CalendarTooLarge => "its sizes overflow what a clock counts",
         error.OutOfMemory => "there was no memory to hold it",
     };

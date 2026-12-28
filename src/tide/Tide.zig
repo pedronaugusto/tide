@@ -75,7 +75,8 @@ pub const Binding = struct {
     counts: []const ?FactId = &.{},
     /// Each unit's place in the next, a `one of` where the unit names its places: `slot`.
     places: []const ?FactId = &.{},
-    /// Each cycle's place, a `one of` where it names them: `weekday`.
+    /// Each cycle's place, a `one of` where it names them: `weekday`. A cycle that leaves units out has one value more,
+    /// its last, for those.
     cycles: []const ?FactId = &.{},
 };
 
@@ -558,9 +559,9 @@ fn writeCalendar(store: facts.Store, b: *Bound, tick: u64, force: bool) facts.Se
     b.last = m;
 }
 
-// A place: a `one of` where it has names, a number where it has none.
+// A place: a `one of` where it has names, a number where it has none. Where a cycle does not count is one past its last.
 fn place(names: usize, v: u64) facts.Value {
-    if (names > 0) return .{ .one_of = @intCast(v) }; // safe: below names, at most max_names
+    if (names > 0) return .{ .one_of = @intCast(v) }; // safe: at most names, which are at most max_names
     return .{ .int = @intCast(@min(v, max_tick)) }; // safe: clamped
 }
 

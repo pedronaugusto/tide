@@ -114,7 +114,9 @@ Its parts are its units, its cycles and the time facts it keeps, each tagged und
   days, from 0. A unit of sizes that change, months of 31, 28 and 31 days, gives several sizes, which repeat in turn.
 - **A cycle**, `[cycle day]`: a count that goes round a unit without nesting in it. A week is seven days, named in
   `[names …]`, its place in `weekday`; `[length …]` gives a cycle with no names its length, and `[offset …]` the place
-  it is at on day 0.
+  it is at on day 0. A feast that is no day of the week is `[outside midwinter, midsummer]`: the week does not count
+  those days and goes on after them, and `weekday` is `outside` on them. Each is said by its places, as a time is, so a
+  feast may be a month of one day, or a date.
 - **A time fact**, named by its part: `[until day 4] [per day]` keeps `days_to_fair`, the days begun until day 4,
   never below 0. `[since …]` counts from a time instead, and `[drift …]` how far apart two clocks have run.
 

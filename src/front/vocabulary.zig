@@ -55,6 +55,8 @@ const calendar_schema: Schema = .{
         .{ .name = "cycle", .on = part, .value = .{ .judge = judge.cycle } },
         .{ .name = "length", .on = part, .value = .{ .judge = judge.whole } },
         .{ .name = "offset", .on = part, .value = .{ .judge = judge.whole } },
+        // what a cycle does not count, each a time by its places: feast days outside the week
+        .{ .name = "outside", .on = part, .value = .{ .judge = judge.outside }, .count = .many },
         // a time fact the calendar keeps, named by the part: until or since an instant, or one clock's drift
         .{ .name = "until", .on = part, .value = .{ .judge = judge.instant }, .count = .many },
         .{ .name = "since", .on = part, .value = .{ .judge = judge.instant }, .count = .many },

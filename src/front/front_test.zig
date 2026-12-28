@@ -140,6 +140,70 @@ test "a calendar in the story is compiled, loaded and kept: Sunday evening comes
     try expect.equal(@as(usize, 5), total);
 }
 
+/// A year of two months of three days with a feast day after each, outside the week of four days.
+const harptos =
+    \\facts:
+    \\  turn: int   (clock)
+    \\== harptos (calendar)
+    \\  [clock turn]
+    \\= day
+    \\  [size 1] [place date] [count day]
+    \\= month
+    \\  [size 3, 1, 3, 1] [place month] [names hammer, midwinter, mirtul, greengrass]
+    \\= year
+    \\  [size 4]
+    \\= week
+    \\  [cycle day] [place weekday] [names mon, tue, wed, thu] [outside midwinter, month greengrass]
+    \\== fair
+    \\  [at outside]
+    \\{ weekday = outside } No work today.
+    \\-> end
+    \\
+;
+
+test "a feast day is no day of the week: the story reads it as `outside`, and the week goes on after it" {
+    var b = try build(harptos);
+    defer b.deinit();
+    for (b.diags.list.items) |d| if (d.severity == .err) std.debug.print("{d}:{d}: {s}\n", .{ b.at(d).line, b.at(d).col, d.message });
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var memory: runtime.facts.Memory = try .init(gpa, try s.schema(arena.allocator()));
+    defer memory.deinit();
+    var t = try tide.fromStory(gpa, &s, memory.store(), .{});
+    defer t.deinit();
+    try t.sync();
+    const weekday = s.factNamed("weekday").?;
+    const turn = t.clockNamed("turn").?;
+    var due: [2]tide.Due = undefined;
+    // three days of Hammer, Midwinter, and Mirtul on the Thursday
+    for ([_]u16{ 0, 1, 2, 4, 3, 0, 1, 4, 2 }, 0..) |place, day| {
+        try expect.equal(place, memory.get(weekday).one_of);
+        const moved = try t.advance(turn, 1, &due);
+        try expect.equal(@as(usize, if (day == 2) 1 else 0), moved.due.len);
+    }
+}
+
+test "what a week leaves out is refused where it is written, unless its places are days or longer" {
+    const cases = .{
+        .{ "[outside midwinter, month greengrass]", "[outside midwinter, feast]", 12, 78, "`feast` is not a place or a count of `harptos`" },
+        .{ "[outside midwinter, month greengrass]", "[outside day 3]", 12, 67, "what a cycle leaves out is said by places of the unit it goes round or a coarser one: `day 3` is not" },
+        .{ "[outside midwinter, month greengrass]", "[outside mon]", 12, 67, "what a cycle leaves out is said by places of the unit it goes round or a coarser one: `mon` is not" },
+        .{ "[outside midwinter, month greengrass]", "[outside date 7]", 3, 4, "the calendar does not hold together: what a cycle leaves out never comes, or is all there is" },
+        .{ "[count day]", "[count day] [outside midwinter]", 6, 38, "`outside` is a cycle's: what it does not count" },
+        .{ "tue, wed, thu]", "tue, wed, outside]", 12, 63, "`outside` is named twice in one type" },
+    };
+    inline for (cases) |c| {
+        const text = try replaced(harptos, c[0], c[1]);
+        defer gpa.free(text);
+        var b = try build(text);
+        defer b.deinit();
+        try b.has(c[2], c[3], c[4]);
+        try std.testing.expect(b.compiled == null);
+    }
+}
+
 test "a cycle stands above or below the unit it goes round, and the calendar is the same" {
     const week = "= week\n  [cycle day] [place weekday] [names monday, tuesday, wednesday, thursday, friday, saturday, sunday]\n";
     const without = try replaced(school, week, "");
@@ -623,6 +687,7 @@ test "any text through riverrun's reader, checker and compiler with tide registe
             "-> end",                      "cast:",                   "  ryuji  \"Ryuji\"",                             "RYUJI: yo. {days_left - 1} days.",
             "  [every day] [at noon]",     "  [length 7] [offset 3]", "  [until day 1 + 2]",                            "[mood = cross]",
             "",                            "= term",                  "  [cycle week] [count term]",                    "  [phone]",
+            "  [outside noon]",            "  [at outside]",          "{ weekday = outside } Go.",                      "  [outside slot morning, day 2]",
         };
 
         // One change to `text`: a byte replaced, cut or added, a row cut, doubled or moved, or the end cut off.

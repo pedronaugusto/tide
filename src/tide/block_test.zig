@@ -9,6 +9,13 @@ const calendar = @import("calendar.zig");
 const testing = std.testing;
 const expect = @import("shakedown").expect;
 
+// Sets of places within the block's bounds.
+fn sets(a: std.mem.Allocator, list: []const []const calendar.Want) ![]const []const calendar.Want {
+    const out = try a.dupe([]const calendar.Want, list[0..@min(list.len, block.max_sets)]);
+    for (out) |*wants| wants.* = wants.*[0..@min(wants.len, block.max_wants)];
+    return out;
+}
+
 /// A plan within the block's bounds.
 fn plan(s: *shakedown.Source, a: std.mem.Allocator) !block.Plan {
     const gen = shakedown.gen;
@@ -28,6 +35,9 @@ fn plan(s: *shakedown.Source, a: std.mem.Allocator) !block.Plan {
             .fixed => {},
         };
         c.units = units;
+        const cycles = try a.dupe(block.Cycle, c.cycles);
+        for (cycles) |*y| y.outside = try sets(a, y.outside);
+        c.cycles = cycles;
     }
     p.calendars = cals;
     return p;

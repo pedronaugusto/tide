@@ -32,6 +32,18 @@ pub fn cycle(c: *Checker, t: Tagged) Error!void {
     try c.err(t.tag.at(0), "`{s}` is not a unit of this calendar", .{written.only(t.tag)});
 }
 
+/// `outside midwinter, greengrass`: each said by places of the cycle's unit or a coarser one.
+pub fn outside(c: *Checker, t: Tagged) Error!void {
+    const s = c.section(t.section.?).node;
+    const over = written.tagOf(t.beside, "cycle") orelse return c.err(t.tag.key.span, "`outside` is a cycle's: what it does not count", .{});
+    // a unit the calendar does not have is `cycle`'s to say
+    const unit = written.numbered(s, .unit, written.only(over)) orelse return;
+    for (t.tag.values, 0..) |v, i| switch (try written.outside(c.arena, s, unit, v)) {
+        .instant => {},
+        .problem => |p| try c.err(t.tag.at(i), "{s}", .{p}),
+    };
+}
+
 /// `per day` or `per 4`: a unit of this calendar, or a number of ticks; for a drift, a unit of fixed size.
 pub fn per(c: *Checker, t: Tagged) Error!void {
     const s = c.section(t.section.?).node;

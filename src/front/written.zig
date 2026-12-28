@@ -30,6 +30,9 @@ const Want = tide.calendar.Want;
 /// The kind of section a calendar is.
 pub const kind = "calendar";
 
+/// The place of a cycle that leaves units out, where it does not count: `{ weekday = outside }`.
+pub const outside_name = "outside";
+
 pub fn isCalendar(s: sym.Section) bool {
     return s.kind == .other and std.mem.eql(u8, s.kind.other, kind);
 }
@@ -71,6 +74,18 @@ pub fn what(p: *const ast.Subsection) What {
 /// The names of a unit's or a cycle's places, its `names`; none where its places are numbers.
 pub fn names(p: *const ast.Subsection) []const []const u8 {
     return if (tagOf(p.tags, "names")) |t| t.values else &.{};
+}
+
+/// How many places a cycle has: its `length`, else how many `names`; null for a length that is no number.
+pub fn lengthOf(p: *const ast.Subsection) ?u64 {
+    return if (tagOf(p.tags, "length")) |t| number(only(t)) else names(p).len;
+}
+
+// The place `v` names of a part that keeps one: one of its names, or `outside`, one past a cycle's last, where the cycle
+// leaves units out.
+fn placeNamed(p: *const ast.Subsection, v: []const u8) ?u64 {
+    for (names(p), 0..) |n, k| if (std.mem.eql(u8, n, v)) return k;
+    return if (tagOf(p.tags, "outside") != null and std.mem.eql(u8, v, outside_name)) lengthOf(p) else null;
 }
 
 /// The calendar's `n`th part of a kind, `.unit` or `.cycle`, as tide numbers units and cycles.
@@ -146,6 +161,17 @@ pub fn instant(a: std.mem.Allocator, s: *const ast.Section, values: []const []co
     return .{ .instant = out };
 }
 
+/// One value of a cycle's `outside`, read: a time by the places of the cycle's unit, `over`, or coarser ones, and by
+/// nothing else.
+pub fn outside(a: std.mem.Allocator, s: *const ast.Section, over: u8, value: []const u8) error{OutOfMemory}!Read {
+    const read = try instant(a, s, &.{value});
+    if (read == .problem) return read;
+    var fits = read.instant.count == null and read.instant.len > 0;
+    for (read.instant.places()) |w| fits = fits and w.what == .place and w.what.place >= over;
+    if (fits) return read;
+    return problem(a, "what a cycle leaves out is said by places of the unit it goes round or a coarser one: `{s}` is not", .{value});
+}
+
 fn problem(a: std.mem.Allocator, comptime fmt: []const u8, args: anytype) error{OutOfMemory}!Read {
     return .{ .problem = try a.print(fmt, args) };
 }
@@ -188,11 +214,11 @@ const Found = union(enum) { want: Want, problem: []const u8 };
 // `weekday sunday`, or `date 5` where the places are numbers.
 fn valueOf(a: std.mem.Allocator, s: *const ast.Section, at: Place, fact: []const u8, v: []const u8) error{OutOfMemory}!Found {
     const list = names(partOf(s, at));
+    if (placeNamed(partOf(s, at), v)) |k| return .{ .want = .{ .what = at, .value = k } };
     if (list.len == 0) {
         const n = number(v) orelse return .{ .problem = try a.print("`{s}` takes a number: `{s}` is not one", .{ fact, v }) };
         return .{ .want = .{ .what = at, .value = n } };
     }
-    for (list, 0..) |n, k| if (std.mem.eql(u8, n, v)) return .{ .want = .{ .what = at, .value = k } };
     return .{ .problem = try a.print("`{s}` is one of {s}: `{s}` is not one", .{ fact, try std.mem.join(a, ", ", list), v }) };
 }
 
@@ -202,12 +228,12 @@ fn named(a: std.mem.Allocator, s: *const ast.Section, w: []const u8) error{OutOf
     var first: []const u8 = "";
     for (s.subsections) |*p| {
         const at = placeOfPart(s, p) orelse continue;
-        for (names(p), 0..) |n, k| if (std.mem.eql(u8, n, w)) {
+        if (placeNamed(p, w)) |k| {
             const fact = only(tagOf(p.tags, "place").?);
             if (found != null) return .{ .problem = try a.print("`{s}` is a place of `{s}` and of `{s}`: say which, `{s} {s}`", .{ w, first, fact, first, w }) };
             found = .{ .what = at, .value = k };
             first = fact;
-        };
+        }
     }
     if (found) |f| return .{ .want = f };
     return .{ .problem = try a.print("`{s}` is not a place or a count of `{s}`", .{ w, s.name.text }) };
@@ -277,7 +303,7 @@ fn mentions(s: *const ast.Section, values: []const []const u8) bool {
         var it = std.mem.tokenizeScalar(u8, v, ' ');
         while (it.next()) |w| {
             if (counted(s, w) != null or placed(s, w) != null) return true;
-            for (s.subsections) |*p| if (placeOfPart(s, p) != null) for (names(p)) |n| if (std.mem.eql(u8, n, w)) return true;
+            for (s.subsections) |*p| if (placeOfPart(s, p) != null and placeNamed(p, w) != null) return true;
         }
     }
     return false;

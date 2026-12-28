@@ -4,6 +4,24 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+### Breaking
+
+- `calendar.Error` (and with it `Tide.Error`, `snapshot.Error`, `LoadError`) has `BadOutside` and `TooManyOutside`.
+- `calendar.Calendar` has a field `outside`, with a default, `calendar.Cycle` and `block.Cycle` one of the same name,
+  with a default. `calendar.Moment.cycles` holds a cycle's length on a unit it leaves out.
+- The block is version 2: a story is compiled again.
+
+### Added
+
+- Feast days outside the week: a cycle leaves out the units its `outside` names, `[outside midwinter, midsummer]` in a
+  story, and goes on after them. Its fact is `outside` there.
+- `Calendar.nextOf`, `momentOf`, `repeats`, `down` and `sizeOf`, in the calendar's own ticks.
+
+### Changed
+
+- `Calendar.next` goes from place to place it wants instead of unit by unit, and says at once that a time never comes,
+  where it looked through a million units first.
+
 ## [0.2.3] - 2026-12-27
 
 ### Changed

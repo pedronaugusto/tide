@@ -139,7 +139,11 @@ fn calendars(a: std.mem.Allocator, s: *const story.Story, plan: block.Plan) Erro
         const cycle_places = try a.alloc(?facts.FactId, p.cycles.len);
         for (cycles, cycle_places, p.cycles) |*y, *place, py| {
             place.* = try optional(s, py.place, .place);
-            y.* = .{ .name = py.name, .unit = py.unit, .length = py.length, .offset = py.offset, .names = try names(a, s, place.*) };
+            const named = try names(a, s, place.*);
+            // the last value is where the cycle does not count
+            const own = if (py.outside.len > 0) named[0..named.len -| 1] else named;
+            if (named.len > 0 and own.len == 0) return error.NotThisStory;
+            y.* = .{ .name = py.name, .unit = py.unit, .length = py.length, .offset = py.offset, .names = own, .outside = py.outside };
         }
         c.* = .{
             .clock = .fromRaw(p.clock),

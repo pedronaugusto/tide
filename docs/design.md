@@ -35,13 +35,26 @@ A calendar reads a clock's ticks as the game's own time, declared as data:
   arithmetic is written for a calendar. A unit may name its places in the next (the slots of a day, the months of a
   year).
 - **Cycles** count a unit round without nesting: a week of seven named days across months, a moon of four phases
-  across weeks, a festival calendar beside the week.
+  across weeks, a festival calendar beside the week. A cycle may leave units out (`outside`): a feast between two
+  months that is no day of the week, a leap day no weekday falls on. What it leaves out is said by places of its own
+  unit or a coarser one, so a feast day is a month of one day, or a date. There the cycle's place is one past its last,
+  a place of its own, and the week goes on after it where it stopped; a day outside it is counted by every unit as any
+  day is.
 - **A start**: where the clock's tick zero falls in the calendar.
 
 From a tick, a calendar reads each unit's count since its zero (`day`), each unit's place in the next (`slot`, a
 `one of` where it has names), and each cycle's place (`weekday`, `phase`), and writes the facts bound to them only
 when they change. Several calendars may read one clock. `next(from, wants)` finds the first tick where places hold
-(the next Sunday evening), stepping by the finest unit named, bounded by a named error.
+(the next Sunday evening). Each place that does not hold says when it could at the soonest, and the search goes
+straight to the latest of those: a leap day that is a Monday is looked for February by February. A calendar comes
+round, its sizes and its cycles together, after a number of ticks worked out from it, so a time not found by then is
+known never to come, and `next` says so.
+
+**Not almanac's calendar.** Dates of the real world, with its months, its zones and its text, are a date package's,
+which knows one calendar and knows it wholly. tide knows none: a game's calendar is data, units of any size and cycles
+of any length, read from a story and compiled with it, and a real year is one of the calendars it can hold, its months a
+list of sizes. The two share no arithmetic worth sharing (tide's is a sum over a list of sizes), and a dependency would
+bring a game a zone database to read a list by. So tide depends on neither a date package nor the real calendar.
 
 ## Derived facts
 
@@ -136,7 +149,9 @@ facts (time):
   declares. Each part's tags stand under its heading, a row of their own. A unit part has a `size` (in the unit
   before, ticks for the first; several sizes repeat in turn), and may name the fact that holds its place in the next
   unit (`place`), with the `names` of its places, and the int fact that counts it (`count`). A cycle part goes round
-  a unit (`[cycle day] [length 7] [offset 3]`), its place a fact too; its `length` may be left to its `names`.
+  a unit (`[cycle day] [length 7] [offset 3]`), its place a fact too; its `length` may be left to its `names`. What it
+  does not count is `outside` (`[outside midwinter, greengrass]`), each a time by its places, and its fact has one value
+  more there, `outside`: `{ weekday = outside }`.
 - **The calendar's facts are its own declarations** (riverrun's `Kind.declare`), the game's to write and tide's to
   keep, in the scope `scope` names: a place is a `one of` its names, or an int where it has none; a count and a
   time fact are ints. A story that declares one of them too is refused with both places.
@@ -168,7 +183,7 @@ shape, so they are written once, beside it, and every condition that names them 
 are then tide's alone, a fixed list, never a list of the game's fact names its vocabulary must repeat.
 
 **The block.** tide's compile pass works out every instant from the calendar while the story builds and writes
-the result as tide's block (version 1) in the compiled story: the clocks, the calendars with their units and
+the result as tide's block (version 2) in the compiled story: the clocks, the calendars with their units and
 cycles, the time facts, and the schedules, each keyed by the section that carries it. Loading is then a
 translation: `tide.fromStory(gpa, story, store, options)` checks the block against the story it came with (every
 fact of its kind, every section there), takes the names from the story, starts the tide and takes each schedule,
@@ -215,7 +230,8 @@ riverrun for facts and `(clock)` facts; aegis for ids and bounds; shakedown for 
 
 Clocks 32, calendars 16, derived facts 256, schedules held at once 1,048,576 (the host's `room`, on top of the
 story's own where a story is loaded), units 8 and cycles 8 a calendar, 4,800 sizes in a unit's repeating list, a
-clock's tick to `maxInt(i64)` as a riverrun int; `next` searches a million units. Each is a named error.
+clock's tick to `maxInt(i64)` as a riverrun int; a cycle leaves out at most 16,384 stretches before the calendar comes
+round; `next` takes at most a million steps, each to where a place it wants next holds. Each is a named error.
 
 ## Napkin math
 
