@@ -485,8 +485,8 @@ pub const Outside = struct {
     }
 };
 
-/// Units beside one another that a cycle does not count.
-const Run = struct {
+/// Units beside one another that a cycle does not count: `Outside.runs`.
+pub const Run = struct {
     begin: u64,
     len: u64,
     /// How many are left out before these.
