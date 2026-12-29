@@ -269,6 +269,17 @@ test "a schedule comes at several places in each round, and at the nth of a week
     try expectDue("[every week] [at tuesday, friday] [times 3]", &.{ 1 * 4, 4 * 4, 8 * 4 });
 }
 
+test "a schedule comes until the time it names is over" {
+    try expectDue("[every day] [at evening] [until day 2]", &.{ 3, 7, 11 });
+    try expectDue("[every day] [at evening] [until day 2 noon]", &.{ 3, 7 });
+    try expectDue("[every week] [at monday] [until day 14 morning]", &.{ 0, 28, 56 });
+    // the whole of March, whose last day is day 89
+    try expectDue("[every month] [at date 30] [until march]", &.{ 30 * 4, 58 * 4, 89 * 4 });
+    try expectDue("[every month] [at last friday] [until day 60]", &.{ 25 * 4, 53 * 4 });
+    try expectDue("[at day 3, day 9] [until day 5]", &.{3 * 4});
+    try expectDue("[every day] [until day 9] [times 2]", &.{ 0, 4 });
+}
+
 test "a time of several is refused where it is written, and a schedule that never comes at its scene" {
     const cases = .{
         .{ "[at second tuesday]", 16, 7, "`second tuesday` of what? Name a longer unit's place beside it, or come `every` one" },
@@ -279,6 +290,9 @@ test "a time of several is refused where it is written, and a schedule that neve
         .{ "[every week] [at tuesday, day 3]", 16, 29, "of several times the first alone says when they begin: `day 3` does too" },
         .{ "[at tuesday, date 40]", 16, 16, "the calendar has no such time" },
         .{ "[every month] [at first monday date 8]", 15, 4, "this schedule never comes due: the calendar has no such time" },
+        .{ "[every day] [at day 9 noon] [until day 5]", 15, 4, "this schedule ends before it first comes due: its `until` is too early" },
+        .{ "[every week] [until day 40 fryday]", 16, 23, "`fryday` is not a place or a count of `civil`" },
+        .{ "[at day 3] [until day 5]", 16, 15, "`until` ends a schedule that comes again, and this one comes once" },
         .{ "[every week] [interval 0] [at tuesday, friday]", 15, 4, "a schedule's step moves time: give `interval` at least 1" },
     };
     inline for (cases) |c| {

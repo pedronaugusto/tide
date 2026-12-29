@@ -69,13 +69,15 @@ const calendar_schema: Schema = .{
 pub const kind: riverrun.check.Kind = .{ .name = "calendar", .schema = &calendar_schema, .declare = declare.declare };
 
 /// A schedule's tags, on any section or part: its times (`at`) or a recurrence (`every`, at the places `at` gives),
-/// how many times, what a jump does with the times it passes, and the calendar where a story has several.
-/// A section scheduled so comes due into a running flow, as an interruption: `<-` goes back to where the flow was.
+/// how many times and until when, what a jump does with the times it passes, and the calendar where a story has
+/// several. A section scheduled so comes due into a running flow, as an interruption: `<-` goes back to where the flow
+/// was.
 pub const keys = [_]Key{
     .{ .name = "at", .on = anywhere, .value = .{ .judge = judge.at }, .count = .many, .interrupts = true },
     .{ .name = "every", .on = anywhere, .value = .{ .judge = judge.every }, .interrupts = true },
     .{ .name = "interval", .on = anywhere, .value = .{ .judge = judge.whole } },
     .{ .name = "times", .on = anywhere, .value = .{ .judge = judge.whole } },
+    .{ .name = "until", .on = anywhere, .value = .{ .judge = judge.until } },
     .{ .name = "policy", .on = anywhere, .value = .{ .words = &.{ "each", "once" } } },
     .{ .name = "calendar", .on = anywhere, .value = .{ .judge = judge.calendar } },
 };

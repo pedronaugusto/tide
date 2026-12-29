@@ -82,8 +82,8 @@ pub fn lengthOf(p: *const ast.Subsection) ?u64 {
     return if (tagOf(p.tags, "length")) |t| number(only(t)) else names(p).len;
 }
 
-// The place `v` names of a part that keeps one: one of its names, or `outside`, one past a cycle's last, where the cycle
-// leaves units out.
+// The place `v` names of a part that keeps one: one of its names, or `outside`, one past a cycle's last, where the
+// cycle leaves units out.
 fn placeNamed(p: *const ast.Subsection, v: []const u8) ?u64 {
     for (names(p), 0..) |n, k| if (std.mem.eql(u8, n, v)) return k;
     return if (tagOf(p.tags, "outside") != null and std.mem.eql(u8, v, outside_name)) lengthOf(p) else null;
@@ -143,7 +143,8 @@ pub fn everyOf(tags: []const ast.Tag) ?[]const u8 {
 }
 
 /// An instant's words, one tag value split at its spaces, read against the calendar section `s`. `round` is the unit or
-/// the cycle the schedule comes `every` of, which `second tuesday` is counted in where the words name no unit of its own.
+/// the cycle the schedule comes `every` of, which `second tuesday` is counted in where the words name no unit of its
+/// own.
 pub fn instant(a: std.mem.Allocator, s: *const ast.Section, value: []const u8, round: ?[]const u8) error{OutOfMemory}!Read {
     var words: std.ArrayList([]const u8) = .empty;
     var it = std.mem.tokenizeScalar(u8, value, ' ');
@@ -317,8 +318,8 @@ fn numberOf(s: *const ast.Section, of: What, p: *const ast.Subsection) ?u8 {
 }
 
 /// The calendar a schedule's tags mean, by its section's number in `sections`: the one `calendar` names, else the
-/// one whose places or counts its `at` names, else the only one. Null where that is none or more than one, which
-/// `which` says.
+/// one whose places or counts its `at` or its `until` names, else the only one. Null where that is none or more than
+/// one, which `which` says.
 pub fn calendarFor(sections: []const sym.Section, tags: []const ast.Tag) ?usize {
     return switch (which(sections, tags)) {
         .one => |i| i,
@@ -338,8 +339,9 @@ pub fn which(sections: []const sym.Section, tags: []const ast.Tag) Which {
     var count: usize = 0;
     for (sections, 0..) |s, i| if (isCalendar(s)) {
         count += 1;
-        const at = tagOf(tags, "at") orelse continue;
-        if (!mentions(s.node, at.values)) continue;
+        const at = if (tagOf(tags, "at")) |t| mentions(s.node, t.values) else false;
+        const until = if (tagOf(tags, "until")) |t| mentions(s.node, t.values) else false;
+        if (!at and !until) continue;
         if (found != null) return .several;
         found = i;
     };

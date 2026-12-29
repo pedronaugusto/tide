@@ -68,7 +68,7 @@ pub fn fromStory(gpa: std.mem.Allocator, s: *const story.Story, store: ?facts.St
                 .pattern => .{ .pattern = followed },
             };
             if (e == .pattern) followed +|= 1;
-            break :blk try t.every(clock, .{ .first = p.first, .every = every, .times = p.times, .policy = p.policy }, p.section);
+            break :blk try t.every(clock, .{ .first = p.first, .every = every, .times = p.times, .until = p.until, .policy = p.policy }, p.section);
         } else try t.at(clock, p.first, p.section);
         const slot = &t.slots[token.slot];
         slot.declared = @intCast(i); // safe: the block holds at most max_schedules

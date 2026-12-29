@@ -46,7 +46,8 @@ pub const Error = error{
     TooManyPatterns,
     RoomTooLarge,
     EmptyName,
-    /// A clock's, a calendar's or a pattern's name of more than riverrun's `facts.max_name` bytes, which a snapshot keeps it by.
+    /// A clock's, a calendar's or a pattern's name of more than riverrun's `facts.max_name` bytes, which a snapshot
+    /// keeps it by.
     NameTooLong,
     DuplicateName,
     UnknownClock,
@@ -55,7 +56,8 @@ pub const Error = error{
     BadRate,
     /// Facts named for a calendar's units or cycles it does not have.
     BadBinding,
-    /// A recurrence with no step, a unit its calendar lacks, a calendar of another clock, or a pattern that never comes.
+    /// A recurrence with no step, a unit its calendar lacks, a calendar of another clock, a pattern that never comes,
+    /// or an end before its first.
     BadRecurrence,
     /// A pattern of a round or a place its calendar lacks, with nothing in it, or whose ticks are not in order.
     BadPattern,
@@ -430,8 +432,8 @@ pub fn fits(t: *const Tide, clock: ClockId, r: Recurrence) bool {
     return id < t.calendars.len and t.calendars[id].clock.eql(clock);
 }
 
-/// What a held recurrence is worked out with. Scheduling (`every`) and restoring check what a recurrence names (`fits`),
-/// and calendars and patterns live as long as tide, so they are there.
+/// What a held recurrence is worked out with. Scheduling (`every`) and restoring check what a recurrence names
+/// (`fits`), and calendars and patterns live as long as tide, so they are there.
 pub fn with(t: *const Tide, r: Recurrence) schedule.With {
     switch (r.every) {
         .ticks => return .{},
@@ -606,7 +608,8 @@ fn writeCalendar(store: facts.Store, b: *Bound, tick: u64, force: bool) facts.Se
     b.last = m;
 }
 
-// A place: a `one of` where it has names, a number where it has none. Where a cycle does not count is one past its last.
+// A place: a `one of` where it has names, a number where it has none. Where a cycle does not count is one past its
+// last.
 fn place(names: usize, v: u64) facts.Value {
     if (names > 0) return .{ .one_of = @intCast(v) }; // safe: at most names, which are at most max_names
     return .{ .int = @intCast(@min(v, max_tick)) }; // safe: clamped

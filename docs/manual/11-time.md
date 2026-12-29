@@ -196,8 +196,8 @@ Tags under a section's heading put it on the calendar, and the game tells it whe
   `[at day 4 morning, day 6 morning]`.
 - `[every …]`: again and again, every unit or cycle of the calendar, `[every day]`, `[every week]`, at the place or the
   places `[at …]` names in each: `[every week] [at tuesday morning, friday evening]`. A count, or a place longer than
-  what it comes every of, says from when: `[every day] [at day 3 evening]`. `[interval N]` makes it every N of them, and
-  `[times N]` stops it after N.
+  what it comes every of, says from when: `[every day] [at day 3 evening]`. `[interval N]` makes it every N of them,
+  `[times N]` stops it after N, and `[until day 6]` stops it when the time it names is over, here after day 6's evening.
 - `second tuesday`, `last friday`, any of `first` to `fifth` and `last` before a day of the week, in a calendar with
   months: `[every month] [at second tuesday evening]`, or in the month it names, `[every year] [at last friday may]`.
   A month with no fifth Friday is passed by.

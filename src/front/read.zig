@@ -296,6 +296,16 @@ const Reader = struct {
         return null;
     }
 
+    // The last tick of the time a schedule's `until` names: `until day 34` takes in the whole day.
+    fn endOf(r: *Reader, ci: u8, t: *const ast.Tag) error{OutOfMemory}!?u64 {
+        const words = try r.wordsOf(ci, only(t), null) orelse return null;
+        const at = try r.tickOf(ci, words, t.key.span) orelse return null;
+        const cal = if (r.cals.items[ci].calendar) |*c| c else return null; // a calendar that does not hold together said why
+        const unit = finest(cal, words) orelse if (words.count) |count| count.unit else 0;
+        const over = cal.tickOf(unit, cal.moment(at).counts[unit] +| 1) orelse return tide.schedule.max_tick;
+        return @max(over -| 1, at);
+    }
+
     fn scheduleOf(r: *Reader, target: Target, tags: []const ast.Tag, span: Span) error{OutOfMemory}!void {
         const at = tagOf(tags, "at");
         const every = tagOf(tags, "every");
@@ -315,6 +325,10 @@ const Reader = struct {
         s.first = come.first;
         s.every = come.every;
         if (tagOf(tags, "times")) |t| s.times = number(only(t)) orelse return; // its judge said so
+        if (tagOf(tags, "until")) |t| {
+            if (s.every == null) return r.problem(t.key.span, "`until` ends a schedule that comes again, and this one comes once", .{});
+            s.until = try r.endOf(ci, t) orelse return;
+        }
         if (tagOf(tags, "policy")) |t| s.policy = if (std.mem.eql(u8, only(t), "once")) .once else .each;
         if (s.every) |e| {
             const cal = if (r.cals.items[ci].calendar) |*c| c else return; // a calendar that does not hold together said why
@@ -324,11 +338,12 @@ const Reader = struct {
                 .pattern => .{ .pattern = 0 },
             };
             const with: tide.schedule.With = .{ .calendar = cal, .pattern = if (e == .pattern) &e.pattern else null };
-            _ = tide.schedule.begin(.{ .first = s.first, .every = rule, .times = s.times, .policy = s.policy }, with) catch |err| return r.problem(span, "{s}", .{switch (err) {
+            _ = tide.schedule.begin(.{ .first = s.first, .every = rule, .times = s.times, .until = s.until, .policy = s.policy }, with) catch |err| return r.problem(span, "{s}", .{switch (err) {
                 error.NoStep => "a schedule's step moves time: give `interval` at least 1",
                 error.NoTimes => "`times 0` never comes due: give at least 1, or leave `times` out for ever",
                 error.PastTheClock => past_the_clock,
                 error.NeverComes => "this schedule never comes due: the calendar has no such time",
+                error.EndsFirst => "this schedule ends before it first comes due: its `until` is too early",
             }});
         } else if (s.first > tide.schedule.max_tick) return r.problem(span, past_the_clock, .{});
         try r.schedules.append(r.a, s);
@@ -355,9 +370,9 @@ const Reader = struct {
 
     // One that comes `every` unit or cycle, `interval` of them apart, at the places `at` gives.
     //
-    // A place finer than what it comes every of is in each: `every week` at `sunday evening`. A coarser one, or a count,
-    // says from when: `every day` at `day 3 noon`. One time of plain places is a step from its first; several times, or
-    // a week's day in every month, is a pattern.
+    // A place finer than what it comes every of is in each: `every week` at `sunday evening`. A coarser one, or a
+    // count, says from when: `every day` at `day 3 noon`. One time of plain places is a step from its first; several
+    // times, or a week's day in every month, is a pattern.
     fn recurring(r: *Reader, ci: u8, tags: []const ast.Tag, at: ?*const ast.Tag, words: []const written.Instant, span: Span) error{OutOfMemory}!?Comes {
         const c = r.cals.items[ci];
         const cal = if (c.calendar) |*built| built else return null; // a calendar that does not hold together said why
@@ -435,8 +450,8 @@ fn roundNamed(c: block.Cal, name: []const u8) ?tide.calendar.Round {
     return null;
 }
 
-// Whether a place says where in each round it is, and not from which round on: that of a finer unit than the round's, or
-// of the cycle that goes round.
+// Whether a place says where in each round it is, and not from which round on: that of a finer unit than the round's,
+// or of the cycle that goes round.
 fn isWithin(cal: *const Calendar, round: tide.calendar.Round, w: tide.calendar.Want) bool {
     const level = switch (round) {
         .unit => |u| u,

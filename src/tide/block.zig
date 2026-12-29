@@ -109,6 +109,7 @@ pub const Schedule = struct {
     /// Null for one instant.
     every: ?Every = null,
     times: ?u64 = null,
+    until: ?u64 = null,
     policy: schedule.Policy = .each,
 };
 
@@ -291,8 +292,10 @@ const Writer = struct {
                 try w.followed(p);
             },
         } else try w.int(u8, 0);
-        try w.int(u8, @intFromBool(s.times != null));
-        try w.int(u64, s.times orelse 0);
+        for ([_]?u64{ s.times, s.until }) |end| {
+            try w.int(u8, @intFromBool(end != null));
+            try w.int(u64, end orelse 0);
+        }
         try w.int(u8, @backingInt(s.policy));
     }
 };
@@ -432,9 +435,11 @@ const Reader = struct {
             3 => .{ .pattern = try r.followed(arena) },
             else => return error.Malformed,
         };
-        const has_times = try r.boolean();
-        const times = try r.int(u64);
-        s.times = if (has_times) times else null;
+        for ([_]*?u64{ &s.times, &s.until }) |end| {
+            const is = try r.boolean();
+            const n = try r.int(u64);
+            end.* = if (is) n else null;
+        }
         s.policy = switch (try r.int(u8)) {
             0 => .each,
             1 => .once,
@@ -457,7 +462,7 @@ test "a plan reads back as it was written" {
             .{ .fact = 8, .what = .{ .until = .{ .clock = 0, .at = 136, .per = .{ .unit = .{ .calendar = 0, .unit = 1 } } } } },
             .{ .fact = 9, .what = .{ .drift = .{ .a = 0, .b = 0, .per = 4 } } },
         },
-        .schedules = &.{.{ .section = 2, .clock = 0, .first = 27, .every = .{ .units = .{ .calendar = 0, .unit = 1, .n = 7 } }, .times = 5, .policy = .once }},
+        .schedules = &.{.{ .section = 2, .clock = 0, .first = 27, .every = .{ .units = .{ .calendar = 0, .unit = 1, .n = 7 } }, .times = 5, .until = 300, .policy = .once }},
     };
     const bytes = try write(std.testing.allocator, plan);
     defer std.testing.allocator.free(bytes);
@@ -470,6 +475,7 @@ test "a plan reads back as it was written" {
     try expect.equal(@as(u64, 136), back.derived[0].what.until.at);
     try expect.equal(@as(u64, 4), back.derived[1].what.drift.per);
     try expect.equal(@as(?u64, 5), back.schedules[0].times);
+    try expect.equal(@as(?u64, 300), back.schedules[0].until);
     try expect.equal(schedule.Policy.once, back.schedules[0].policy);
     // cut short anywhere, or with a byte too many, it is refused
     for (0..bytes.len) |n| try expect.failure(error.Malformed, read(arena.allocator(), bytes[0..n]));

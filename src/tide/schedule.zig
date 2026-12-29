@@ -35,7 +35,8 @@ pub const Every = union(enum) {
 /// What a recurrence is worked out with: the calendar and the pattern it names, where it names one.
 pub const With = struct { calendar: ?*const Calendar = null, pattern: ?*const Pattern = null };
 
-/// One occurrence of a recurrence: its number, from 0, and its tick. A pattern's are not numbered.
+/// One occurrence of a recurrence: its number, from 0, and its tick. A pattern's next is found from the tick, not the
+/// number.
 pub const Occurrence = struct { k: u64 = 0, at: u64 };
 
 /// What is scheduled, and how far it is.
@@ -65,28 +66,31 @@ pub const Course = struct {
     }
 };
 
-/// Something that comes due again and again: when first, how often, and how many
-/// times.
+/// Something that comes due again and again: when first, how often, how many
+/// times and until when.
 pub const Recurrence = struct {
     /// The tick of the first occurrence; a pattern's first is the first it has from here on.
     first: u64,
     every: Every,
     /// How many times it comes due in all; null for ever.
     times: ?u64 = null,
+    /// The last tick it may come due at; null for no end.
+    until: ?u64 = null,
     policy: Policy = .each,
 
-    /// The first occurrence, null where there is none a clock counts.
+    /// The first occurrence, null where there is none a clock counts, or none by its end.
     pub fn start(r: Recurrence, with: With) ?Occurrence {
         return r.numbered(0, with) orelse if (r.every == .pattern) r.sought(r.first, 0, with) else null;
     }
 
-    /// The occurrence after `o`, null where there is none a clock counts.
+    /// The occurrence after `o`, null where there is none a clock counts, or none by its end.
     pub fn after(r: Recurrence, o: Occurrence, with: With) ?Occurrence {
         const k = std.math.add(u64, o.k, 1) catch return null;
         return if (r.every == .pattern) r.sought(o.at +| 1, k, with) else r.numbered(k, with);
     }
 
-    /// Occurrence `k` of one whose occurrences are a step apart; null for a pattern's, and past what a clock counts.
+    /// Occurrence `k` of one whose occurrences are a step apart; null for a pattern's, and past what a clock counts
+    /// or its end.
     pub fn numbered(r: Recurrence, k: u64, with: With) ?Occurrence {
         const at = switch (r.every) {
             .ticks => |p| std.math.add(u64, r.first, std.math.mul(u64, k, p) catch return null) catch return null,
@@ -109,15 +113,16 @@ pub const Recurrence = struct {
         return r.kept(k, pattern.next(with.pattern.?.*, with.calendar, r.first, tick) orelse return null);
     }
 
-    fn kept(_: Recurrence, k: u64, at: u64) ?Occurrence {
-        return if (at > max_tick) null else .{ .k = k, .at = at };
+    fn kept(r: Recurrence, k: u64, at: u64) ?Occurrence {
+        return if (at > @min(r.until orelse max_tick, max_tick)) null else .{ .k = k, .at = at };
     }
 
     /// How many occurrences a stretch of time passes, and the first after it.
     pub const Passed = struct { count: u64, next: ?Occurrence };
 
-    /// The occurrences from `o` on that come at or before `target`, `most` of them at the most, and the one after those.
-    pub fn upTo(r: Recurrence, o: Occurrence, target: u64, most: u64, with: With) Passed {
+    /// The occurrences from `o` on that come at or before `tick`, `most` of them at the most, and the one after those.
+    pub fn upTo(r: Recurrence, o: Occurrence, tick: u64, most: u64, with: With) Passed {
+        const target = @min(tick, r.until orelse tick);
         if (o.at > target or most == 0) return .{ .count = 0, .next = o };
         const count = switch (r.every) {
             .ticks => |p| (target - o.at) / p + 1,
@@ -177,6 +182,8 @@ pub const Refused = error{
     PastTheClock,
     /// Its pattern never comes: a sixth Friday of a month.
     NeverComes,
+    /// It is to end before its first occurrence.
+    EndsFirst,
 };
 
 /// A recurrence at its first occurrence, or why tide refuses it: the one rule `Tide.every` keeps and a story's checker
@@ -185,7 +192,11 @@ pub fn begin(r: Recurrence, with: With) Refused!Course {
     if (!valid(r, with)) return error.NoStep;
     if (r.times) |n| if (n == 0) return error.NoTimes;
     if (r.first > max_tick) return error.PastTheClock;
-    return .{ .r = r, .next = r.start(with) orelse return if (r.every == .pattern) error.NeverComes else error.PastTheClock };
+    var endless = r;
+    endless.until = null;
+    const next = endless.start(with) orelse return if (r.every == .pattern) error.NeverComes else error.PastTheClock;
+    if (r.until) |last| if (next.at > last) return error.EndsFirst;
+    return .{ .r = r, .next = next };
 }
 
 // ---------------------------------------------------------------- tests
@@ -204,6 +215,29 @@ test "every so many ticks, a number of times" {
     try expect.equal(@as(u64, 2), countOf(r, 15, .{}));
     try expect.equal(@as(u64, 0), countOf(r, 9, .{}));
     try expect.equal(@as(u64, 25), r.upTo(.{ .k = 1, .at = 15 }, 20, 9, .{}).next.?.at);
+}
+
+test "none comes after the tick it ends at, and one that ends before it begins is refused" {
+    const r: Recurrence = .{ .first = 10, .every = .{ .ticks = 5 }, .until = 20 };
+    const all = r.upTo(r.start(.{}).?, 1000, 9, .{});
+    try expect.equal(@as(u64, 3), all.count);
+    try std.testing.expect(all.next == null);
+    var sooner = r;
+    sooner.until = 19;
+    try expect.equal(@as(u64, 2), countOf(sooner, 1000, .{}));
+    try std.testing.expect(sooner.after(.{ .k = 1, .at = 15 }, .{}) == null);
+    // whichever is first, its end or its last time
+    sooner.times = 1;
+    try expect.equal(@as(u64, 1), countOf(sooner, 1000, .{}));
+    sooner.until = 9;
+    try expect.failure(error.EndsFirst, begin(sooner, .{}));
+    // the last of each month, until a day before March's
+    var c = try Calendar.init(gpa, calendar.persona);
+    defer c.deinit(gpa);
+    const months: Recurrence = .{ .first = 30 * 4, .every = .{ .units = .{ .calendar = 0, .unit = 2, .n = 1 } }, .until = 88 * 4 };
+    const passed = months.upTo(months.start(.{ .calendar = &c }).?, max_tick, 9, .{ .calendar = &c });
+    try expect.equal(@as(u64, 2), passed.count);
+    try std.testing.expect(passed.next == null);
 }
 
 test "an occurrence in the last unit a count holds is past what a clock counts" {
@@ -263,6 +297,12 @@ test "a pattern passed in one jump is counted as if it were passed one by one" {
     const passed = r.upTo(first, 101 * 1460 + 700, std.math.maxInt(u64), with);
     try expect.equal(n, passed.count);
     try expect.equal(o.at, passed.next.?.at);
+    // one that ends there passes as many and has no other
+    var ending = r;
+    ending.until = 101 * 1460 + 700;
+    const ended = ending.upTo(first, max_tick, std.math.maxInt(u64), with);
+    try expect.equal(n, ended.count);
+    try std.testing.expect(ended.next == null);
     // no more than are asked for, and as far as a clock counts at once
     try expect.equal(@as(u64, 500), r.upTo(first, max_tick, 500, with).count);
     try expect.equal(r.upTo(first, max_tick - 1460 * 7, std.math.maxInt(u64), with).count + 84, r.upTo(first, max_tick, std.math.maxInt(u64), with).count);

@@ -604,8 +604,8 @@ test "a calendar that does not hold together is refused" {
     } }));
 }
 
-/// Months of three days with a feast day after each, two of each in a year; a week of four days, which leaves the feasts
-/// out.
+/// Months of three days with a feast day after each, two of each in a year; a week of four days, which leaves the
+/// feasts out.
 const feasts: Decl = .{
     .name = "feasts",
     .units = &.{

@@ -61,7 +61,7 @@ pub fn per(c: *Checker, t: Tagged) Error!void {
     }
 }
 
-/// `until day 34`, `since day 2`: an instant of this calendar.
+/// `until day 34`, `since day 2`, of a time fact: an instant of this calendar.
 pub fn instant(c: *Checker, t: Tagged) Error!void {
     try words(c, t, c.section(t.section.?).node, null);
 }
@@ -70,6 +70,12 @@ pub fn instant(c: *Checker, t: Tagged) Error!void {
 pub fn at(c: *Checker, t: Tagged) Error!void {
     const i = written.calendarFor(c.sections.items, t.beside) orelse return;
     try words(c, t, c.sections.items[i].node, written.everyOf(t.beside));
+}
+
+/// `until day 34`, of a schedule: an instant of the calendar the schedule means.
+pub fn until(c: *Checker, t: Tagged) Error!void {
+    const i = written.calendarFor(c.sections.items, t.beside) orelse return;
+    try words(c, t, c.sections.items[i].node, null);
 }
 
 // Each instant's words, refused where they are: the writer's time is what is wrong, not the key.

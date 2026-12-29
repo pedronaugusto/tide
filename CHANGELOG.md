@@ -16,6 +16,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   occurrence to count from and how many at the most, and gives how many passed and the next. They,
   `schedule.valid` and the new `start` and `after` take a `schedule.With` where they took a calendar.
   `schedule.firstDue` is `begin`, which gives the recurrence at its first occurrence.
+- `schedule.Recurrence` and `block.Schedule` have a field `until`, with a default; `schedule.Refused` has `EndsFirst`.
 - `Tide.calendarFor` is `Tide.with`; `Tide.take` takes no tick; `Tide.Slot.what` and `Tide.Declared.what` are a
   `schedule.What`; `Tide.patterns` is a new field, `Tide.Options.patterns` one with a default.
 - `block.Schedule.every` is a `block.Every`. The block is version 2: a story is compiled again.
@@ -28,17 +29,19 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - Feast days outside the week: a cycle leaves out the units its `outside` names, `[outside midwinter, midsummer]` in a
   story, and goes on after them. Its fact is `outside` there.
-- Patterns (`tide.Pattern`): a schedule at several places in each round, `[every week] [at tuesday noon, friday]`; at the
-  nth of a cycle's places in a longer unit, `[every month] [at second tuesday]`, `[at last friday]`; or at a list of
+- Patterns (`tide.Pattern`): a schedule at several places in each round, `[every week] [at tuesday noon, friday]`; at
+  the nth of a cycle's places in a longer unit, `[every month] [at second tuesday]`, `[at last friday]`; or at a list of
   times, `[at day 3, day 9 evening]`. The game's own follow one by `Options.patterns` and `schedule.Every.pattern`.
+- A recurrence ends at a tick, `schedule.Recurrence.until`; in a story `[every day] [at evening] [until day 30]`, which
+  takes in the whole of the time it names. One that ends before it begins is refused.
 - `Calendar.nextOf`, `momentOf`, `repeats`, `down` and `sizeOf`, in the calendar's own ticks.
 
 ### Changed
 
 - `Calendar.next` goes from place to place it wants instead of unit by unit, and says at once that a time never comes,
   where it looked through a million units first.
-- A step of a calendar's units keeps every place in them: noon on the thirty-first is noon on a shorter month's last day,
-  where it was that day's last tick, and the first of March is that in a leap year too.
+- A step of a calendar's units keeps every place in them: noon on the thirty-first is noon on a shorter month's last
+  day, where it was that day's last tick, and the first of March is that in a leap year too.
 - A schedule of the story's that a save cannot be matched to in its new form comes due as the story declares it now,
   where it was dropped.
 

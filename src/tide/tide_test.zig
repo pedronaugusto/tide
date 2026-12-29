@@ -498,6 +498,30 @@ test "a pattern comes due as it falls, stands for what a jump passed, and is sav
     try expect.equal(snapshot.Report{ .dropped_schedules = 1 }, try snapshot.restore(&without, saved));
 }
 
+test "a recurrence ends by the tick it is to, restored too, and one that ends before it begins is refused" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{persona}, .room = 1 });
+    defer t.deinit();
+    // Mondays, until the third
+    const mondays: Tide.Recurrence = .{ .first = 0, .every = .{ .units = .{ .calendar = 0, .unit = 1, .n = 7 } }, .until = 56 };
+    _ = try t.every(clock, mondays, 1);
+    var buf: [4]Tide.Due = undefined;
+    try expect.equal(@as(usize, 1), (try t.advance(clock, 10, &buf)).due.len);
+    const saved = try snapshot.write(&t, gpa);
+    defer gpa.free(saved);
+    for (0..2) |_| {
+        const rest = try t.advance(clock, 1000, &buf);
+        try expect.equal(@as(usize, 2), rest.due.len);
+        try expect.equal(@as(u64, 56), rest.due[1].at);
+        // over, it gave its room back
+        try std.testing.expect(t.cancel(try t.at(clock, 5000, 2)));
+        try expect.equal(snapshot.Report{}, try snapshot.restore(&t, saved));
+    }
+    var late = mondays;
+    late.first = 60;
+    try std.testing.expect(t.cancelKey(1) == 1);
+    try expect.failure(error.BadRecurrence, t.every(clock, late, 1));
+}
+
 test "a pattern that cannot be followed is refused as the tide is made, one that never comes as it is scheduled" {
     const clocks: []const Tide.ClockDecl = &.{ .{ .name = "world" }, .{ .name = "sea" } };
     var none = club;

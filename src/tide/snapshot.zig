@@ -21,9 +21,9 @@
 //!     slots:u32    { clock:u16 whose order:u64 kind:u8 instant | recurrence }
 //!     whose      = 0 key:u64 | 1 declared:u64
 //!     instant    = at:u64
-//!     recurrence = first:u64 every times policy:u8 next:u64 made:u64
+//!     recurrence = first:u64 every times:end until:end policy:u8 next:u64 made:u64
 //!     every      = 0 step:u64 | 1 calendar:u16 unit:u8 n:u64 | 2 pattern:u16 due:u64
-//!     times      = 0 | 1 n:u64
+//!     end        = has:u8 n:u64
 //!     name       = len:u16 bytes
 //!
 //! The declared are the story's schedules, those that will come due no more
@@ -57,8 +57,8 @@ pub const Report = struct {
     dropped_clocks: u32 = 0,
     /// Clocks this tide has that the save did not: they keep their tick.
     missing_clocks: u32 = 0,
-    /// Schedules on a dropped clock, in a calendar's units that no longer fit, by a pattern that is gone, or of a section
-    /// the story schedules no more.
+    /// Schedules on a dropped clock, in a calendar's units that no longer fit, by a pattern that is gone, or of a
+    /// section the story schedules no more.
     dropped_schedules: u32 = 0,
     /// Schedules this tide's story declares that the saved one did not, or whose saved form it dropped. What they
     /// declare from the saved moment on comes due.
@@ -142,8 +142,10 @@ fn slot(w: *std.Io.Writer, s: Tide.Slot) std.Io.Writer.Error!void {
                     try w.writeInt(u64, rec.next.at, .little);
                 },
             }
-            try w.writeByte(@intFromBool(rec.r.times != null));
-            try w.writeInt(u64, rec.r.times orelse 0, .little);
+            for ([_]?u64{ rec.r.times, rec.r.until }) |end| {
+                try w.writeByte(@intFromBool(end != null));
+                try w.writeInt(u64, end orelse 0, .little);
+            }
             try w.writeByte(@backingInt(rec.r.policy));
             try w.writeInt(u64, rec.next.k, .little);
             try w.writeInt(u64, rec.made, .little);
@@ -265,14 +267,15 @@ fn readSlot(r: *Reader, of: Counts, next_order: u64) Error!SavedSlot {
                 else => return error.BadSnapshot,
             };
             if (every == .units and every.units.calendar >= of.calendars) return error.BadSnapshot;
-            const has_times = try r.int(u8);
-            const times = try r.int(u64);
+            const times = try r.end();
+            const until = try r.end();
             const policy = try r.int(u8);
             const next = try r.int(u64);
             const made = try r.int(u64);
-            if (first > Tide.max_tick or has_times > 1 or policy > 1) return error.BadSnapshot;
-            if (has_times == 1 and made >= times) return error.BadSnapshot;
-            const rec: schedule.Recurrence = .{ .first = first, .every = every, .times = if (has_times == 1) times else null, .policy = @fromBackingInt(@intCast(policy)) };
+            if (first > Tide.max_tick or policy > 1) return error.BadSnapshot;
+            if (times) |n| if (made >= n) return error.BadSnapshot;
+            if (until) |last| if (due > last) return error.BadSnapshot;
+            const rec: schedule.Recurrence = .{ .first = first, .every = every, .times = times, .until = until, .policy = @fromBackingInt(@intCast(policy)) };
             return .{ .clock = clock, .whose = whose, .order = order, .what = .{ .recurrence = .{ .r = rec, .next = .{ .k = next, .at = due }, .made = made } } };
         },
         else => return error.BadSnapshot,
@@ -399,8 +402,8 @@ fn apply(t: *Tide, saved: Saved, resolved: Resolved) Error!Report {
     return report;
 }
 
-// A saved schedule with the calendar or the pattern it names, by name, in this tide, and its next occurrence worked out;
-// null when it no longer fits.
+// A saved schedule with the calendar or the pattern it names, by name, in this tide, and its next occurrence worked
+// out; null when it no longer fits.
 fn remap(t: *const Tide, what: schedule.What, saved: Saved, patterns: *const ByName, clock: Tide.ClockId) ?schedule.What {
     if (what == .instant) return what;
     var course = what.recurrence;
@@ -431,6 +434,14 @@ const Reader = struct {
     fn int(r: *Reader, comptime T: type) Error!T {
         const b = try r.take(@sizeOf(T));
         return std.mem.readInt(T, b[0..@sizeOf(T)], .little);
+    }
+
+    // How many times or until when, null for no end.
+    fn end(r: *Reader) Error!?u64 {
+        const is = try r.int(u8);
+        const n = try r.int(u64);
+        if (is > 1) return error.BadSnapshot;
+        return if (is == 1) n else null;
     }
 
     // A count of records of at least `each` bytes, no more than the bytes left could hold.
