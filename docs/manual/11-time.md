@@ -259,6 +259,9 @@ riverrun: error: the input `:cancel last_ferry`: `last_ferry` is on the calendar
 Monday evening comes and goes, and nothing comes due. A scene off the calendar, because it was cancelled or came
 due for the last time, cannot be cancelled again, and the play says why.
 
+`:pause SCENE` holds a scene back for a while, as a game does while the ferryman is ill: the evenings that pass
+meanwhile never come due. `:resume SCENE` lets it go on, and says when it comes next, `next at hour 90`.
+
 ## When the checker says no
 
 tide checks a story's time inside `riverrun check`, each tag where it is written, against the calendar it means.

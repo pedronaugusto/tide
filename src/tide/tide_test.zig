@@ -577,10 +577,10 @@ test "a snapshot whose orders no tide gave is refused, and changes nothing" {
     defer gpa.free(saved);
     var buf: [4]Tide.Due = undefined;
     _ = try t.advance(clock, 3, &buf);
-    // the bytes end with next_order:u64 slots:u32, and the one slot's clock:u16 whose:u8 key:u64 order:u64 kind:u8
-    // at:u64
+    // the bytes end with next_order:u64 slots:u32, and the one slot's clock:u16 paused:u8 whose:u8 key:u64 order:u64
+    // kind:u8 at:u64
     const slot_order = saved.len - 17;
-    const next_order = saved.len - 40;
+    const next_order = saved.len - 41;
     for ([_]usize{ slot_order, next_order }) |field| {
         const changed = try gpa.dupe(u8, saved);
         defer gpa.free(changed);
@@ -622,6 +622,61 @@ test "cancelled schedules never come due, and their room is taken again" {
     try expect.equal(@as(u32, 1), t.cancelKey(7));
     var buf: [4]Tide.Due = undefined;
     try expect.equal(@as(usize, 0), (try t.advance(clock, 10, &buf)).due.len);
+}
+
+test "a schedule paused is passed by, saved so, and goes on from the tick it is resumed at" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .room = 3 });
+    defer t.deinit();
+    const third: Tide.Recurrence = .{ .first = 3, .every = .{ .ticks = 3 }, .times = 3 };
+    const meeting = try t.every(clock, third, 1);
+    const other = try t.every(clock, third, 2);
+    _ = try t.at(clock, 8, 3);
+    var buf: [8]Tide.Due = undefined;
+    try expect.equal(@as(usize, 2), (try t.advance(clock, 4, &buf)).due.len);
+    // paused and resumed with no time between, nothing changed: twice is once
+    for ([_]bool{ true, true, false, false }) |paused| try std.testing.expect(t.pauseSchedule(meeting, paused));
+    try std.testing.expect(t.pauseSchedule(meeting, true));
+    try expect.equal(@as(u32, 1), t.pauseKey(3, true));
+    // the other's at 6 and 9 come, and the clock is at 11
+    const alone = try t.advance(clock, 7, &buf);
+    try expect.equal(@as(usize, 2), alone.due.len);
+    for (alone.due) |d| try expect.equal(@as(u64, 2), d.key);
+    try std.testing.expect(!t.pauseSchedule(other, true));
+    const saved = try snapshot.write(&t, gpa);
+    defer gpa.free(saved);
+    // as it stands, and from the save, whose tokens are its own: 12 and 15 are the meeting's second and third
+    for (0..2) |_| {
+        try expect.equal(@as(usize, 0), (try t.advance(clock, 0, &buf)).due.len);
+        try expect.equal(@as(u32, 1), t.pauseKey(1, false));
+        try expect.equal(@as(u32, 1), t.pauseKey(3, false));
+        // the instant was at 8, so it is over
+        try expect.equal(@as(u32, 0), t.cancelKey(3));
+        const rest = try t.advance(clock, 100, &buf);
+        try expect.equal(@as(usize, 2), rest.due.len);
+        for (rest.due, [_]u64{ 12, 15 }) |d, at| try expect.equal(at, d.at);
+        try expect.equal(snapshot.Report{}, try snapshot.restore(&t, saved));
+    }
+    // one paused is cancelled as any is, and its room is taken again
+    try expect.equal(@as(u32, 1), t.cancelKey(1));
+    try expect.equal(@as(u32, 1), t.cancelKey(3));
+    for (0..3) |i| _ = try t.at(clock, 50, i);
+    try expect.failure(error.NoRoom, t.at(clock, 50, 4));
+    try expect.equal(@as(usize, 3), (try t.advance(clock, 100, &buf)).due.len);
+}
+
+test "one that comes at the tick it is resumed comes due, and one that ended meanwhile is over" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .room = 2 });
+    defer t.deinit();
+    const meeting = try t.every(clock, .{ .first = 0, .every = .{ .ticks = 5 } }, 1);
+    const season = try t.every(clock, .{ .first = 0, .every = .{ .ticks = 5 }, .until = 9 }, 2);
+    for ([_]Tide.Token{ meeting, season }) |token| try std.testing.expect(t.pauseSchedule(token, true));
+    var buf: [4]Tide.Due = undefined;
+    _ = try t.advance(clock, 10, &buf);
+    for ([_]Tide.Token{ meeting, season }) |token| try std.testing.expect(t.pauseSchedule(token, false));
+    try std.testing.expect(!t.cancel(season));
+    const got = try t.advance(clock, 0, &buf);
+    try expect.equal(@as(usize, 1), got.due.len);
+    try expect.equal(@as(u64, 10), got.due[0].at);
 }
 
 test "the same advances give the same due, every time" {

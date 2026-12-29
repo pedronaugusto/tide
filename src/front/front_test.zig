@@ -639,6 +639,53 @@ test "a save of a story's time is of the story as it is built since: its schedul
     try expect.equal(@as(usize, 2), (try t2.advance(turn, 28, &due)).due.len);
 }
 
+// What the play's command `name` told of the story's one scheduled scene, or why it was refused.
+fn commanded(state: *anyopaque, a: std.mem.Allocator, name: []const u8) ![]const u8 {
+    var told: riverrun.Running.Told = .{ .arena = a };
+    for (running.commands) |c| if (std.mem.eql(u8, c.name, name)) {
+        try expect.equal(@as(usize, 1), (try c.forms(state, a)).len);
+        c.run(state, 0, &.{}, &told) catch |e| return if (e == error.Refused) told.refused.? else e;
+        const news = told.news.items[0];
+        return a.print("{s} {s}: {s}", .{ news.what, news.name, if (news.words.len > 0) news.words[0] else "" });
+    };
+    return error.TestNoSuchCommand;
+}
+
+test "a play holds a scene back and lets it go on, and refuses what does not fit" {
+    const text = try replaced(school, "[every week] [at sunday evening] [times 5]", "[at day 3 noon]");
+    defer gpa.free(text);
+    var b = try build(text);
+    defer b.deinit();
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    const words: runtime.story.Strings = try .init(b.compiled.?.words, .{});
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var memory: runtime.facts.Memory = try .init(gpa, try s.schema(a));
+    defer memory.deinit();
+    const owners: [runtime.facts.max_scopes]u64 = @splat(0);
+    var told: riverrun.Running.Told = .{ .arena = a };
+    const state = (try running.start(gpa, .{
+        .story = &s,
+        .words = &words,
+        .store = memory.store(),
+        .host = &runtime.run.Host.none,
+        .owners = &owners,
+        .stand_in = undefined, // tide asks the play for no thing of the game's
+    }, &told)).?;
+    defer running.stop(gpa, state);
+    const turn = s.factNamed("turn").?;
+    try std.testing.expectEqualStrings("`ramen` is not paused", try commanded(state, a, "resume"));
+    try std.testing.expectEqualStrings("paused ramen: ", try commanded(state, a, "pause"));
+    try std.testing.expectEqualStrings("`ramen` is paused already", try commanded(state, a, "pause"));
+    try std.testing.expectEqualStrings("resumed ramen: next at turn 13", try commanded(state, a, "resume"));
+    try std.testing.expectEqualStrings("paused ramen: ", try commanded(state, a, "pause"));
+    try std.testing.expect(try running.advance.?(state, turn, 14, &told));
+    try expect.equal(@as(usize, 0), told.news.items.len);
+    try std.testing.expectEqualStrings("resumed ramen: what it had left passed while it was paused: it comes due no more", try commanded(state, a, "resume"));
+    try std.testing.expectEqualStrings("`ramen` is on the calendar no more: it came due for the last time, or was cancelled", try commanded(state, a, "pause"));
+}
+
 test "a play is told what came due before it stops on a fact that is not written" {
     var b = try build(school);
     defer b.deinit();

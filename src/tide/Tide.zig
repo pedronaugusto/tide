@@ -198,6 +198,8 @@ pub const Slot = struct {
     what: schedule.What = .{ .instant = 0 },
     /// Which of the story's schedules it is, by its place in `declared`; null for one the game made.
     declared: ?u32 = null,
+    /// Held out of its clock's queue until it is resumed.
+    paused: bool = false,
 };
 
 gpa: std.mem.Allocator,
@@ -391,6 +393,7 @@ pub fn setRate(t: *Tide, clock: ClockId, rate: Rate) Error!void {
     t.clocks[clock.raw()].meter.set(rate);
 }
 
+/// Stops a clock's elapsed time, and starts it again: `advance` moves a paused clock all the same.
 pub fn pause(t: *Tide, clock: ClockId, paused: bool) Error!void {
     try t.clockOk(clock);
     t.clocks[clock.raw()].meter.paused = paused;
@@ -462,12 +465,17 @@ pub fn take(t: *Tide, clock: ClockId, key: u64, what: schedule.What) Error!Token
 
 /// Cancels a schedule; false when it already came due for the last time or was cancelled.
 pub fn cancel(t: *Tide, token: Token) bool {
-    if (token.slot >= t.slots.len) return false;
-    const s = &t.slots[token.slot];
-    if (!s.live or s.generation != token.generation) return false;
-    _ = t.clocks[s.clock.raw()].queue.remove(t.places, t.places[token.slot]);
+    const s = t.held(token) orelse return false;
+    if (!s.paused) _ = t.clocks[s.clock.raw()].queue.remove(t.places, t.places[token.slot]);
     t.release(token.slot);
     return true;
+}
+
+// The slot a token's schedule has, null once it came due for the last time or was cancelled.
+fn held(t: *const Tide, token: Token) ?*Slot {
+    if (token.slot >= t.slots.len) return null;
+    const s = &t.slots[token.slot];
+    return if (s.live and s.generation == token.generation) s else null;
 }
 
 /// Cancels every schedule the host gave `key`; how many.
@@ -475,6 +483,44 @@ pub fn cancelKey(t: *Tide, key: u64) u32 {
     var n: u32 = 0;
     for (t.slots, 0..) |s, i| if (s.live and s.key == key) {
         n += @intFromBool(t.cancel(.{ .slot = @intCast(i), .generation = s.generation })); // safe: room is at most max_room
+    };
+    return n;
+}
+
+/// Pauses one schedule, or resumes it; false when it already came due for the last time or was cancelled.
+///
+/// What falls while it is paused never comes due, and is none of a recurrence's `times`. Resumed, a recurrence goes on
+/// with the first occurrence it has from the clock's tick on. An instant the clock has passed is over then, as a
+/// recurrence that ended meanwhile is, and its room is free.
+pub fn pauseSchedule(t: *Tide, token: Token, paused: bool) bool {
+    const s = t.held(token) orelse return false;
+    if (s.paused == paused) return true;
+    const c = &t.clocks[s.clock.raw()];
+    if (paused) {
+        _ = c.queue.remove(t.places, t.places[token.slot]);
+        s.paused = true;
+        return true;
+    }
+    if (s.what.due() < c.now) switch (s.what) {
+        .instant => {
+            t.release(token.slot);
+            return true;
+        },
+        .recurrence => |*course| course.next = course.r.upTo(course.next, c.now - 1, std.math.maxInt(u64), t.with(course.r)).next orelse {
+            t.release(token.slot);
+            return true;
+        },
+    };
+    s.paused = false;
+    c.queue.push(t.places, .{ .at = s.what.due(), .order = s.order, .slot = token.slot });
+    return true;
+}
+
+/// Pauses or resumes every schedule the host gave `key`, each as `pauseSchedule` does; how many there are.
+pub fn pauseKey(t: *Tide, key: u64, paused: bool) u32 {
+    var n: u32 = 0;
+    for (t.slots, 0..) |s, i| if (s.live and s.key == key) {
+        n += @intFromBool(t.pauseSchedule(.{ .slot = @intCast(i), .generation = s.generation }, paused)); // safe: room is at most max_room
     };
     return n;
 }

@@ -84,6 +84,11 @@ change:
 - **One queue a clock:** a binary heap by tick, then by the order things were scheduled in, so equal ticks come due
   in a fixed order. It keeps each schedule's place, so cancelling removes it where it is and the heap holds nothing
   dead. Its room is set when tide is made; nothing allocates after.
+- **One paused:** a schedule held out of its queue until it is resumed (`pauseSchedule` by its token, `pauseKey`), a
+  club over the holidays. What falls meanwhile never comes due and is none of its number of times: five meetings are
+  five held. Resumed, it goes on with the first occurrence from the clock's tick on, that tick's own too, so paused and
+  resumed with no time between it is as it was; an instant the clock has passed is over. A clock is paused by `pause`,
+  which stops its elapsed time and no `advance`.
 - **A jump** (sleep, wait, the next day) passes what came due in between. Each schedule says what then happens:
   `each` comes due once for each occurrence, in order; `once` comes due as one, at its first occurrence, with how
   many it stands for.
@@ -99,9 +104,9 @@ cairn indexes its own timed conditions by the clock facts' values, so neither de
 ## Saved moments
 
 A snapshot is tide's own bytes: every clock's tick, rate, pause and carried fraction, and every schedule with its
-order and a recurrence's next occurrence. Clocks and calendars are matched by name, and what no longer matches is
-reported, as is a fact the store refuses. A restore replaces every schedule with the saved ones and writes the facts
-back, so a restore to an earlier moment comes due exactly as the first time.
+order, whether it is paused and a recurrence's next occurrence. Clocks and calendars are matched by name, and what no
+longer matches is reported, as is a fact the store refuses. A restore replaces every schedule with the saved ones and
+writes the facts back, so a restore to an earlier moment comes due exactly as the first time.
 
 A schedule the story declares is saved by its section's name, for its key is the section's id, which a patched story
 numbers anew. Restored under the patched story it comes due with the section's id there, at the times it was saved
@@ -222,13 +227,14 @@ Moving a clock is the play's own `:wait`, not a command of tide's: a `(clock)` f
 no calendar moves its clocks the same way, and where tide keeps the clock the play calls tide to move it, as the
 game does. A move past what a clock counts is refused by the play, before tide is asked, as it is for any clock.
 
-The game's other call into tide that changes what a story tells is offered as the play's command `:cancel SCENE`:
+The game's other calls into tide that change what a story tells are offered as the play's commands. `:cancel SCENE` is
 `cancelKey` of a section the story schedules, so it never comes due again (`! cancelled ramen`; refused once it
-came due for the last time, or was cancelled). The rest is the game's to call and a play has no use for: `elapse`,
-`setRate` and `pause` turn the game's own elapsed time into ticks, and a play moves a clock by ticks; `at`, `after`
-and `every` schedule with a key of the game's own, and what comes due for one is the game's mechanic, which the
-story reaches through an action the play tells; snapshots are going back, which is the play's `:back`; the reads
-(`now`, `moment`, `derive`) are the facts the story reads already.
+came due for the last time, or was cancelled). `:pause SCENE` and `:resume SCENE` are its `pauseKey`, and the second
+says when it comes next (`! resumed ramen`, `next at turn 55`). The rest is the game's to call and a play has no use
+for: `elapse`, `setRate` and a clock's `pause` turn the game's own elapsed time into ticks, and a play moves a clock by
+ticks; `at`, `after` and `every` schedule with a key of the game's own, and what comes due for one is the game's
+mechanic, which the story reaches through an action the play tells; snapshots are going back, which is the play's
+`:back`; the reads (`now`, `moment`, `derive`) are the facts the story reads already.
 
 Built.
 
@@ -254,6 +260,6 @@ holds. Each is a named error.
 
 ## Napkin math
 
-A schedule is about 140 bytes with one clock (its slot, a heap entry, its place and its free-list room), and 24 more
-for each clock past the first, whose queue has room for them all: 100,000 on one clock is about 14 MB, all taken when
+A schedule is about 170 bytes with one clock (its slot, a heap entry, its place and its free-list room), and 24 more
+for each clock past the first, whose queue has room for them all: 100,000 on one clock is about 17 MB, all taken when
 tide is made. `advance` pops what is due in O(k log n) for k due, and a step with nothing due costs one comparison.

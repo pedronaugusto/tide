@@ -6,10 +6,11 @@
 //! order, with the section it carries for the play to tell then.
 //!
 //! Moving a clock is the play's own `:wait`, since a `(clock)` fact is
-//! riverrun's; tide moves it where it keeps it. The game's one other call
-//! into tide that changes what the story tells is offered as the play's
-//! command `:cancel SECTION`: the game's `cancelKey`, a scene the story
-//! schedules taken off the calendar, so it never comes due again.
+//! riverrun's; tide moves it where it keeps it. The game's other calls into
+//! tide that change what the story tells are offered as the play's commands:
+//! `:cancel SECTION`, the game's `cancelKey`, a scene the story schedules taken
+//! off the calendar, so it never comes due again; and `:pause SECTION` and
+//! `:resume SECTION`, its `pauseKey`, one held back and let go on.
 
 const std = @import("std");
 const river = @import("riverrun-compiler");
@@ -22,6 +23,8 @@ const story = runtime.story;
 /// What `tide.package` runs as a story is played.
 pub const running: river.Running = .{ .name = "tide", .start = start, .stop = stop, .advance = advance, .commands = &.{
     .{ .name = "cancel", .object = "scene", .help = "the game takes a scene the story schedules off the calendar: it comes due no more", .forms = scheduled, .run = cancel },
+    .{ .name = "pause", .object = "scene", .help = "the game holds back a scene the story schedules: what falls meanwhile never comes due", .forms = scheduled, .run = pause },
+    .{ .name = "resume", .object = "scene", .help = "the game lets a scene it paused come due again, from now on", .forms = scheduled, .run = resumed },
 } };
 
 const State = struct { tide: tide.Tide, story: *const story.Story };
@@ -42,11 +45,40 @@ fn scheduled(state: *anyopaque, a: std.mem.Allocator) error{OutOfMemory}![]const
 }
 
 fn cancel(state: *anyopaque, form: usize, _: []const facts.Value, told: *river.Running.Told) error{ OutOfMemory, Refused, Stopped }!void {
+    const s = try called(state, form, told);
+    _ = s.tide.cancelKey(s.slot.key);
+    try told.say(.{ .what = "cancelled", .name = s.name });
+}
+
+fn pause(state: *anyopaque, form: usize, _: []const facts.Value, told: *river.Running.Told) error{ OutOfMemory, Refused, Stopped }!void {
+    const s = try called(state, form, told);
+    if (s.slot.paused) return told.refuse("`{s}` is paused already", .{s.name});
+    _ = s.tide.pauseKey(s.slot.key, true);
+    try told.say(.{ .what = "paused", .name = s.name });
+}
+
+fn resumed(state: *anyopaque, form: usize, _: []const facts.Value, told: *river.Running.Told) error{ OutOfMemory, Refused, Stopped }!void {
+    const s = try called(state, form, told);
+    if (!s.slot.paused) return told.refuse("`{s}` is not paused", .{s.name});
+    _ = s.tide.pauseKey(s.slot.key, false);
+    const when = if (s.slot.live)
+        try told.arena.print("next at {s} {d}", .{ s.tide.clocks[s.slot.clock.raw()].name, s.slot.what.due() })
+    else
+        "what it had left passed while it was paused: it comes due no more";
+    try told.say(.{ .what = "resumed", .name = s.name, .words = &.{when} });
+}
+
+// A scene a command names, and the schedule that carries it.
+const Called = struct { tide: *tide.Tide, name: []const u8, slot: *const tide.Tide.Slot };
+
+// The scene of a command's form, refused where tide holds no schedule of it any more.
+fn called(state: *anyopaque, form: usize, told: *river.Running.Told) error{ OutOfMemory, Refused }!Called {
     const st: *State = @ptrCast(@alignCast(state));
     const name = (try scheduled(state, told.arena))[form].object;
-    const section = st.story.sectionNamed(name).?;
-    if (st.tide.cancelKey(section.raw()) == 0) return told.refuse("`{s}` is on the calendar no more: it came due for the last time, or was cancelled", .{name});
-    try told.say(.{ .what = "cancelled", .name = name });
+    const key = st.story.sectionNamed(name).?.raw();
+    // a section's tags are one schedule, and a play makes none of its own
+    for (st.tide.slots) |*s| if (s.live and s.key == key) return .{ .tide = &st.tide, .name = name, .slot = s };
+    return told.refuse("`{s}` is on the calendar no more: it came due for the last time, or was cancelled", .{name});
 }
 
 fn start(gpa: std.mem.Allocator, game: river.Running.Game, told: *river.Running.Told) error{ OutOfMemory, Stopped }!?*anyopaque {

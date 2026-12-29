@@ -1,6 +1,6 @@
 //! A saved moment of tide: every clock's tick, rate, pause and carried
-//! fraction, and every schedule with its order and a recurrence's next
-//! occurrence. A clock's tick is a riverrun fact too; the snapshot keeps it
+//! fraction, and every schedule with its order, whether it is paused, and a
+//! recurrence's next occurrence. A clock's tick is a riverrun fact too; the snapshot keeps it
 //! as well, so tide alone restores a moment exactly, and a restore writes
 //! the facts back from it.
 //!
@@ -18,7 +18,7 @@
 //!     patterns:u32 { name }
 //!     declared:u32 { name }
 //!     next_order:u64
-//!     slots:u32    { clock:u16 whose order:u64 kind:u8 instant | recurrence }
+//!     slots:u32    { clock:u16 paused:u8 whose order:u64 kind:u8 instant | recurrence }
 //!     whose      = 0 key:u64 | 1 declared:u64
 //!     instant    = at:u64
 //!     recurrence = first:u64 every times:end until:end policy:u8 next:u64 made:u64
@@ -114,6 +114,7 @@ fn name(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
 
 fn slot(w: *std.Io.Writer, s: Tide.Slot) std.Io.Writer.Error!void {
     try w.writeInt(u16, s.clock.raw(), .little);
+    try w.writeByte(@intFromBool(s.paused));
     try w.writeByte(@intFromBool(s.declared != null));
     try w.writeInt(u64, s.declared orelse s.key, .little);
     try w.writeInt(u64, s.order, .little);
@@ -160,7 +161,7 @@ const SavedClock = struct { name: []const u8, now: u64, meter: @import("rate.zig
 /// The game's key, or the schedule of the story's by its place in the saved declared.
 const Whose = union(enum) { game: u64, story: u32 };
 
-const SavedSlot = struct { clock: u16, whose: Whose, order: u64, what: schedule.What };
+const SavedSlot = struct { clock: u16, paused: bool, whose: Whose, order: u64, what: schedule.What };
 
 const Saved = struct {
     clocks: []SavedClock,
@@ -194,7 +195,7 @@ pub fn restore(t: *Tide, bytes: []const u8) Error!Report {
 
 // The fewest bytes a name and a slot take, so a count no bytes could hold is refused before anything is made for it.
 const name_bytes = 2;
-const slot_bytes = 28;
+const slot_bytes = 29;
 
 fn read(t: *const Tide, r: *Reader) Error!Saved {
     if (!std.mem.eql(u8, try r.take(magic.len), magic)) return error.BadSnapshot;
@@ -239,8 +240,9 @@ const Counts = struct { clocks: usize, calendars: usize, patterns: usize, declar
 fn readSlot(r: *Reader, of: Counts, next_order: u64) Error!SavedSlot {
     const clock = try r.int(u16);
     if (clock >= of.clocks) return error.BadSnapshot;
+    const paused = try r.int(u8);
     const of_story = try r.int(u8);
-    if (of_story > 1) return error.BadSnapshot;
+    if (paused > 1 or of_story > 1) return error.BadSnapshot;
     const key = try r.int(u64);
     if (of_story == 1 and key >= of.declared) return error.BadSnapshot;
     const whose: Whose = if (of_story == 1) .{ .story = @intCast(key) } else .{ .game = key }; // safe: below a u32 count
@@ -250,7 +252,7 @@ fn readSlot(r: *Reader, of: Counts, next_order: u64) Error!SavedSlot {
         0 => {
             const at = try r.int(u64);
             if (at > Tide.max_tick) return error.BadSnapshot;
-            return .{ .clock = clock, .whose = whose, .order = order, .what = .{ .instant = at } };
+            return .{ .clock = clock, .paused = paused == 1, .whose = whose, .order = order, .what = .{ .instant = at } };
         },
         1 => {
             const first = try r.int(u64);
@@ -276,14 +278,14 @@ fn readSlot(r: *Reader, of: Counts, next_order: u64) Error!SavedSlot {
             if (times) |n| if (made >= n) return error.BadSnapshot;
             if (until) |last| if (due > last) return error.BadSnapshot;
             const rec: schedule.Recurrence = .{ .first = first, .every = every, .times = times, .until = until, .policy = @fromBackingInt(@intCast(policy)) };
-            return .{ .clock = clock, .whose = whose, .order = order, .what = .{ .recurrence = .{ .r = rec, .next = .{ .k = next, .at = due }, .made = made } } };
+            return .{ .clock = clock, .paused = paused == 1, .whose = whose, .order = order, .what = .{ .recurrence = .{ .r = rec, .next = .{ .k = next, .at = due }, .made = made } } };
         },
         else => return error.BadSnapshot,
     }
 }
 
 // A schedule this tide takes.
-const Held = struct { clock: Tide.ClockId, key: u64, declared: ?u32, order: u64, what: schedule.What };
+const Held = struct { clock: Tide.ClockId, paused: bool = false, key: u64, declared: ?u32, order: u64, what: schedule.What };
 
 // The tide's by their names, each by its place.
 const ByName = std.StringHashMapUnmanaged(u32);
@@ -350,7 +352,7 @@ fn held(t: *const Tide, saved: Saved, clocks: []const ?Tide.ClockId, by_name: *c
         .story => |i| by_name.get(saved.declared[i]) orelse return null,
     };
     const key = if (declared) |i| t.declared[i].key else s.whose.game;
-    return .{ .clock = clock, .key = key, .declared = declared, .order = s.order, .what = what };
+    return .{ .clock = clock, .paused = s.paused, .key = key, .declared = declared, .order = s.order, .what = what };
 }
 
 // Where `clock` is once the saved moment is back: a clock the save does not have keeps its tick.
@@ -392,6 +394,7 @@ fn apply(t: *Tide, saved: Saved, resolved: Resolved) Error!Report {
         t.next_order = s.order;
         const token = try t.take(s.clock, s.key, s.what);
         t.slots[token.slot].declared = s.declared;
+        if (s.paused) _ = t.pauseSchedule(token, true);
     }
     t.next_order = resolved.next_order;
     for (t.calendars) |*b| b.last = null;

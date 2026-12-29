@@ -1,0 +1,5 @@
+// The game holds ramen back over the first Sunday, and lets it go on: the next comes due.
+:pause ramen
+:wait 28
+:resume ramen
+:wait 27

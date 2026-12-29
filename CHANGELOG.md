@@ -17,6 +17,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `schedule.valid` and the new `start` and `after` take a `schedule.With` where they took a calendar.
   `schedule.firstDue` is `begin`, which gives the recurrence at its first occurrence.
 - `schedule.Recurrence` and `block.Schedule` have a field `until`, with a default; `schedule.Refused` has `EndsFirst`.
+- `Tide.Slot` has a field `paused`, with a default.
 - `Tide.calendarFor` is `Tide.with`; `Tide.take` takes no tick; `Tide.Slot.what` and `Tide.Declared.what` are a
   `schedule.What`; `Tide.patterns` is a new field, `Tide.Options.patterns` one with a default.
 - `block.Schedule.every` is a `block.Every`. The block is version 2: a story is compiled again.
@@ -34,6 +35,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   times, `[at day 3, day 9 evening]`. The game's own follow one by `Options.patterns` and `schedule.Every.pattern`.
 - A recurrence ends at a tick, `schedule.Recurrence.until`; in a story `[every day] [at evening] [until day 30]`, which
   takes in the whole of the time it names. One that ends before it begins is refused.
+- One schedule is paused and resumed, `Tide.pauseSchedule` and `Tide.pauseKey`: what falls meanwhile never comes due. A
+  snapshot keeps it paused, and a play has `:pause SCENE` and `:resume SCENE`.
 - `Calendar.nextOf`, `momentOf`, `repeats`, `down` and `sizeOf`, in the calendar's own ticks.
 
 ### Changed

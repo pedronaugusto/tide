@@ -135,6 +135,25 @@ const cancelled_played =
     \\
 ;
 
+/// What `riverrun play` writes for `tools/testdata/paused.play`: ramen held back over the first Sunday.
+const paused_played =
+    \\== ramen
+    \\  [every week] [at sunday evening] [times 5]
+    \\-> end
+    \\> :pause ramen
+    \\! paused ramen
+    \\> :wait 28
+    \\> :resume ramen
+    \\! resumed ramen
+    \\  next at turn 55
+    \\> :wait 27
+    \\! due ramen
+    \\  at turn 55
+    \\RYUJI: yo. ramen?
+    \\-> end
+    \\
+;
+
 fn docs(b: *std.Build, told: *std.Build.Dependency, test_step: *std.Build.Step) ?void {
     const package = b.dependency("tide", riverrun.building(b));
     const river = b.dependency("riverrun", riverrun.building(b));
@@ -152,7 +171,16 @@ fn docs(b: *std.Build, told: *std.Build.Dependency, test_step: *std.Build.Step) 
     played.expectExitCode(0);
     played.expectStdOutEqual(school_played);
     test_step.dependOn(&played.step);
-    // the game's other call into tide, as the play's command: a scene taken off the calendar
+    // the game's other calls into tide, as the play's commands: a scene held back and let go on
+    const paused = b.addRunArtifact(program);
+    paused.addArgs(&.{ "play", "--script" });
+    paused.addFileArg2(package.path("tools/testdata/paused.play"), .{});
+    paused.addFileArg2(package.path("src/front/testdata/school.river"), .{});
+    paused.setStdIn(.{ .bytes = "" });
+    paused.expectExitCode(0);
+    paused.expectStdOutEqual(paused_played);
+    test_step.dependOn(&paused.step);
+    // and one taken off the calendar
     const cancelled = b.addRunArtifact(program);
     cancelled.addArgs(&.{ "play", "--script" });
     cancelled.addFileArg2(package.path("tools/testdata/cancelled.play"), .{});

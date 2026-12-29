@@ -97,7 +97,8 @@ The story schedules with its tags. The game schedules with `at`, `after` and `ev
 _ = try time.after(hour, 5, story.sectionNamed("fog").?.raw());
 ```
 
-Each returns a token, which `cancel` takes back.
+Each returns a token, which `cancel` takes back. `pauseSchedule` holds one back and lets it go on: what falls while it
+is paused never comes due. `cancelKey` and `pauseKey` do the same by the key, for the scenes the story schedules.
 
 ## Save
 
