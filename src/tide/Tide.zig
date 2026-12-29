@@ -572,7 +572,7 @@ fn placed(t: *const Tide, out: []Due, n: *usize, due: Due) bool {
     while (i > 0 and t.sooner(due, out[i - 1])) i -= 1;
     if (i == out.len) return false;
     if (n.* < out.len) n.* += 1;
-    std.mem.copyBackwards(Due, out[i + 1 .. n.*], out[i .. n.* - 1]);
+    @memmove(out[i + 1 .. n.*], out[i .. n.* - 1]);
     out[i] = due;
     return true;
 }

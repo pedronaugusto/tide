@@ -122,7 +122,7 @@ pub const Recurrence = struct {
 
     /// The occurrences from `o` on that come at or before `tick`, `most` of them at the most, and the one after those.
     pub fn upTo(r: Recurrence, o: Occurrence, tick: u64, most: u64, with: With) Passed {
-        const target = @min(tick, r.until orelse tick);
+        const target: u64 = @min(tick, r.until orelse max_tick, max_tick);
         if (o.at > target or most == 0) return .{ .count = 0, .next = o };
         const count = switch (r.every) {
             .ticks => |p| (target - o.at) / p + 1,
@@ -139,19 +139,25 @@ pub const Recurrence = struct {
         return .{ .count = passed, .next = r.numbered(std.math.add(u64, o.k, passed) catch return .{ .count = passed, .next = null }, with) };
     }
 
-    // A pattern's, counted one by one until it comes round, and from there by whole rounds.
+    // A pattern's, counted one by one until it comes round, and from there by whole rounds. The round is taken from the
+    // second on: the first may be one that a save kept and the pattern has no more.
     fn counted(r: Recurrence, first: Occurrence, target: u64, most: u64, with: With) Passed {
         var round = pattern.repeats(with.pattern.?.*, with.calendar);
         var o = first;
         var count: u64 = 1;
+        var second: ?u64 = null;
         while (true) {
             var next = r.after(o, with) orelse return .{ .count = count, .next = null };
             if (next.at > target or count == most) return .{ .count = count, .next = next };
-            if (round) |ticks| if (next.at - first.at >= ticks) {
-                const rounds = @min((target - next.at) / ticks, (most - count - 1) / count);
+            const since = second orelse next.at;
+            second = since;
+            if (round) |ticks| if (next.at - since >= ticks) {
+                // `count` holds the first and one round
+                const each = count - 1;
+                const rounds = @min((target - next.at) / ticks, (most - count - 1) / each);
                 next.at += rounds * ticks;
-                next.k +|= rounds * count;
-                count += rounds * count;
+                next.k +|= rounds * each;
+                count += rounds * each;
                 round = null;
             };
             o = next;
@@ -303,6 +309,9 @@ test "a pattern passed in one jump is counted as if it were passed one by one" {
     const ended = ending.upTo(first, max_tick, std.math.maxInt(u64), with);
     try expect.equal(n, ended.count);
     try std.testing.expect(ended.next == null);
+    // from a tick the pattern has not, as a save keeps one of a pattern changed since: that one, and those after it
+    const kept: Occurrence = .{ .at = first.at - 1 };
+    try expect.equal(n + 1, r.upTo(kept, 101 * 1460 + 700, std.math.maxInt(u64), with).count);
     // no more than are asked for, and as far as a clock counts at once
     try expect.equal(@as(u64, 500), r.upTo(first, max_tick, 500, with).count);
     try expect.equal(r.upTo(first, max_tick - 1460 * 7, std.math.maxInt(u64), with).count + 84, r.upTo(first, max_tick, std.math.maxInt(u64), with).count);

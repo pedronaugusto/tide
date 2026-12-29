@@ -28,7 +28,8 @@ pub const Places = struct {
     calendar: u8,
     of: calendar.Round,
     n: u64 = 1,
-    /// Each comes once in a round, at the first tick where every want of it holds; two at one tick come as one.
+    /// Each comes once in a round, at the first tick where every want of it holds, one of no wants where the round
+    /// begins; two at one tick come as one.
     sets: []const []const Want,
 };
 
@@ -89,7 +90,7 @@ fn nextOf(c: *const Calendar, w: Places, first: u64, from: u64) ?u64 {
         var ahead: ?u64 = null;
         var here = false;
         for (w.sets) |set| {
-            const at = placed(c, w.of, round, set) orelse c.nextOf(begin, set) orelse continue;
+            const at = if (set.len == 0) begin else placed(c, w.of, round, set) orelse c.nextOf(begin, set) orelse continue;
             if (at >= end) {
                 ahead = @min(ahead orelse at, at);
                 continue;
@@ -165,6 +166,10 @@ test "several places in each week come in the order they fall, from the week the
         try expect.equal(want, at);
         at += 1;
     }
+    // one of no wants is where the week begins
+    var whole = p;
+    whole.places.sets = &.{&.{}};
+    try expect.equal(@as(?u64, slot(7, 0)), next(whole, &c, 0, 1));
     // every other week, from a Wednesday: this week's Friday, and both of the week after next
     var other = p;
     other.places.n = 2;
