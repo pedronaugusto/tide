@@ -24,5 +24,10 @@ pub fn main(init: std.process.Init) !void {
         const at = time.calendar(hollin).moment(due.at);
         try stdout.interface.print("day {d}, hour {d}: the last ferry\n", .{ at.counts[1], at.places[0] });
     }
+    // and says when it next leaves, without moving it
+    for (time.coming(hour, room[0..1])) |due| {
+        const at = time.calendar(hollin).moment(due.at);
+        try stdout.interface.print("next on day {d}, hour {d}\n", .{ at.counts[1], at.places[0] });
+    }
     try stdout.interface.flush();
 }

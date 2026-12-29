@@ -98,15 +98,22 @@ change:
   call with room enough. A fact the store refuses is told beside what came due, never in its place: the clock
   has moved, and its next advance, or `sync`, writes what was not.
 
+- **What comes next** is read without moving a clock: `next` of one schedule, and `coming`, the next ones of a clock
+  into the host's buffer, in the order they will come due. A day's page of a calendar, a quest's "in two days", a clock
+  run forward to the next thing that happens. The queue holds each schedule's next occurrence, so only as many are
+  worked out as the buffer takes: a schedule's are followed while they fall before the buffer's last. One that comes no
+  more, is paused or has ended gives none, and a pattern that never comes was never taken, so nothing is searched for
+  ever.
+
 What came due is the host's to record as facts. Nothing reads tide directly: riverrun and cairn read its facts, and
 cairn indexes its own timed conditions by the clock facts' values, so neither depends on tide nor tide on them.
 
 ## Saved moments
 
 A snapshot is tide's own bytes: every clock's tick, rate, pause and carried fraction, and every schedule with its
-order, whether it is paused and a recurrence's next occurrence. Clocks and calendars are matched by name, and what no
-longer matches is reported, as is a fact the store refuses. A restore replaces every schedule with the saved ones and
-writes the facts back, so a restore to an earlier moment comes due exactly as the first time.
+order, whether it is paused and a recurrence's next occurrence. Clocks, calendars and patterns are matched by name, and
+what no longer matches is reported, as is a fact the store refuses. A restore replaces every schedule with the saved
+ones and writes the facts back, so a restore to an earlier moment comes due exactly as the first time.
 
 A schedule the story declares is saved by its section's name, for its key is the section's id, which a patched story
 numbers anew. Restored under the patched story it comes due with the section's id there, at the times it was saved
@@ -230,10 +237,11 @@ game does. A move past what a clock counts is refused by the play, before tide i
 The game's other calls into tide that change what a story tells are offered as the play's commands. `:cancel SCENE` is
 `cancelKey` of a section the story schedules, so it never comes due again (`! cancelled ramen`; refused once it
 came due for the last time, or was cancelled). `:pause SCENE` and `:resume SCENE` are its `pauseKey`, and the second
-says when it comes next (`! resumed ramen`, `next at turn 55`). The rest is the game's to call and a play has no use
-for: `elapse`, `setRate` and a clock's `pause` turn the game's own elapsed time into ticks, and a play moves a clock by
-ticks; `at`, `after` and `every` schedule with a key of the game's own, and what comes due for one is the game's
-mechanic, which the story reaches through an action the play tells; snapshots are going back, which is the play's
+says when it comes next (`! resumed ramen`, `next at turn 55`). `:next` is `coming`, eight a clock at the most
+(`! next ramen`, `at turn 55`), for a writer who asks what the wait is for. The rest is the game's to call and a play
+has no use for: `elapse`, `setRate` and a clock's `pause` turn the game's own elapsed time into ticks, and a play moves
+a clock by ticks; `at`, `after` and `every` schedule with a key of the game's own, and what comes due for one is the
+game's mechanic, which the story reaches through an action the play tells; snapshots are going back, which is the play's
 `:back`; the reads (`now`, `moment`, `derive`) are the facts the story reads already.
 
 Built.

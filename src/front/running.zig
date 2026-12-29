@@ -10,7 +10,8 @@
 //! tide that change what the story tells are offered as the play's commands:
 //! `:cancel SECTION`, the game's `cancelKey`, a scene the story schedules taken
 //! off the calendar, so it never comes due again; and `:pause SECTION` and
-//! `:resume SECTION`, its `pauseKey`, one held back and let go on.
+//! `:resume SECTION`, its `pauseKey`, one held back and let go on. `:next` is
+//! its `coming`, as a calendar shown to the player reads it.
 
 const std = @import("std");
 const river = @import("riverrun-compiler");
@@ -25,6 +26,7 @@ pub const running: river.Running = .{ .name = "tide", .start = start, .stop = st
     .{ .name = "cancel", .object = "scene", .help = "the game takes a scene the story schedules off the calendar: it comes due no more", .forms = scheduled, .run = cancel },
     .{ .name = "pause", .object = "scene", .help = "the game holds back a scene the story schedules: what falls meanwhile never comes due", .forms = scheduled, .run = pause },
     .{ .name = "resume", .object = "scene", .help = "the game lets a scene it paused come due again, from now on", .forms = scheduled, .run = resumed },
+    .{ .name = "next", .help = "what comes next on each clock, at the most eight: nothing moves", .forms = alone, .run = coming },
 } };
 
 const State = struct { tide: tide.Tide, story: *const story.Story };
@@ -66,6 +68,26 @@ fn resumed(state: *anyopaque, form: usize, _: []const facts.Value, told: *river.
     else
         "what it had left passed while it was paused: it comes due no more";
     try told.say(.{ .what = "resumed", .name = s.name, .words = &.{when} });
+}
+
+// A command of nothing named.
+fn alone(_: *anyopaque, _: std.mem.Allocator) error{OutOfMemory}![]const river.Running.Form {
+    return &.{.{}};
+}
+
+fn coming(state: *anyopaque, _: usize, _: []const facts.Value, told: *river.Running.Told) error{ OutOfMemory, Refused, Stopped }!void {
+    const st: *State = @ptrCast(@alignCast(state));
+    var none = true;
+    for (st.tide.clocks, 0..) |c, i| {
+        var room: [8]tide.Due = undefined;
+        for (st.tide.coming(.fromRaw(@intCast(i)), &room)) |d| { // safe: max_clocks
+            none = false;
+            const when = try told.arena.print("at {s} {d}", .{ c.name, d.at });
+            // safe: a play's schedules are the story's, whose keys are its sections
+            try told.say(.{ .what = "next", .name = st.story.section(.fromRaw(@intCast(d.key))).name, .words = &.{when} });
+        }
+    }
+    if (none) return told.refuse("nothing more comes due: every scene on the calendar has come for the last time, was cancelled or is paused", .{});
 }
 
 // A scene a command names, and the schedule that carries it.

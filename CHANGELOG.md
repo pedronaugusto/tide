@@ -37,6 +37,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   takes in the whole of the time it names. One that ends before it begins is refused.
 - One schedule is paused and resumed, `Tide.pauseSchedule` and `Tide.pauseKey`: what falls meanwhile never comes due. A
   snapshot keeps it paused, and a play has `:pause SCENE` and `:resume SCENE`.
+- What comes next, with no clock moved: `Tide.coming`, the next things due on a clock in their order, `Tide.next` and
+  `Tide.nextKey`, when one schedule next comes. A play has `:next`.
 - `Calendar.nextOf`, `momentOf`, `repeats`, `down` and `sizeOf`, in the calendar's own ticks.
 
 ### Changed

@@ -315,6 +315,7 @@ test "a week with a feast day in it comes every week by its days, not every so m
     defer t.deinit();
     var due: [3]tide.Due = undefined;
     // mon tue wed, a feast, thu mon tue, a feast, wed thu mon, a feast, tue
+    for (t.coming(t.clockNamed("turn").?, &due), [_]u64{ 1, 6, 12 }) |d, at| try expect.equal(at, d.at);
     const got = try t.advance(t.clockNamed("turn").?, 13, &due);
     try expect.equal(@as(usize, 3), got.due.len);
     for (got.due, [_]u64{ 1, 6, 12 }) |d, at| try expect.equal(at, d.at);
@@ -675,9 +676,11 @@ test "a play holds a scene back and lets it go on, and refuses what does not fit
     }, &told)).?;
     defer running.stop(gpa, state);
     const turn = s.factNamed("turn").?;
+    try std.testing.expectEqualStrings("next ramen: at turn 13", try commanded(state, a, "next"));
     try std.testing.expectEqualStrings("`ramen` is not paused", try commanded(state, a, "resume"));
     try std.testing.expectEqualStrings("paused ramen: ", try commanded(state, a, "pause"));
     try std.testing.expectEqualStrings("`ramen` is paused already", try commanded(state, a, "pause"));
+    try std.testing.expectEqualStrings("nothing more comes due: every scene on the calendar has come for the last time, was cancelled or is paused", try commanded(state, a, "next"));
     try std.testing.expectEqualStrings("resumed ramen: next at turn 13", try commanded(state, a, "resume"));
     try std.testing.expectEqualStrings("paused ramen: ", try commanded(state, a, "pause"));
     try std.testing.expect(try running.advance.?(state, turn, 14, &told));

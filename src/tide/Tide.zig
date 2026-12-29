@@ -525,6 +525,63 @@ pub fn pauseKey(t: *Tide, key: u64, paused: bool) u32 {
     return n;
 }
 
+// ---------------------------------------------------------------- what comes next
+
+/// When a schedule next comes due; null where it comes no more or is paused.
+pub fn next(t: *const Tide, token: Token) ?u64 {
+    const s = t.held(token) orelse return null;
+    return if (s.paused) null else s.what.due();
+}
+
+/// When the first of the schedules the host gave `key` next comes due; null where none does.
+pub fn nextKey(t: *const Tide, key: u64) ?u64 {
+    var first: ?u64 = null;
+    for (t.slots) |s| if (s.live and !s.paused and s.key == key) {
+        first = @min(first orelse s.what.due(), s.what.due());
+    };
+    return first;
+}
+
+/// The next things to come due on `clock`, as many as `out` holds or as there are, in the order they will: each
+/// occurrence of a recurrence is one, whatever its policy. Nothing moves and nothing is written.
+pub fn coming(t: *const Tide, clock: ClockId, out: []Due) []const Due {
+    const q = &t.clocks[clock.raw()].queue;
+    var n: usize = 0;
+    for (q.items[0..q.len]) |e| {
+        const s = &t.slots[e.slot];
+        var due: Due = .{ .key = s.key, .token = .{ .slot = e.slot, .generation = s.generation }, .clock = clock, .at = e.at, .count = 1 };
+        var what = s.what;
+        // one that falls after all of a full `out` ends its schedule's: those after it fall later still
+        while (t.placed(out, &n, due)) switch (what) {
+            .instant => break,
+            .recurrence => |*course| {
+                course.made += 1;
+                if (course.left() == 0) break;
+                course.next = course.r.after(course.next, t.with(course.r)) orelse break;
+                due.at = course.next.at;
+            },
+        };
+    }
+    return out[0..n];
+}
+
+// Puts `due` in its place among the first `n` of `out`, the last falling off a full one; false where its place is past
+// the end.
+fn placed(t: *const Tide, out: []Due, n: *usize, due: Due) bool {
+    var i = n.*;
+    while (i > 0 and t.sooner(due, out[i - 1])) i -= 1;
+    if (i == out.len) return false;
+    if (n.* < out.len) n.* += 1;
+    std.mem.copyBackwards(Due, out[i + 1 .. n.*], out[i .. n.* - 1]);
+    out[i] = due;
+    return true;
+}
+
+// Whether `a` comes due before `b`: by tick, then as they were scheduled.
+fn sooner(t: *const Tide, a: Due, b: Due) bool {
+    return a.at < b.at or (a.at == b.at and t.slots[a.token.slot].order < t.slots[b.token.slot].order);
+}
+
 fn release(t: *Tide, slot: u32) void {
     t.slots[slot].live = false;
     t.free[t.free_len] = slot;

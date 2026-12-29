@@ -86,7 +86,8 @@ fn move(time: *tide.Tide, clock: tide.ClockId, ticks: u64, session: *riverrun.ru
 ```
 
 What the story scheduled carries its section as `key`, so the game tells that section. A clock that follows real time
-is moved by `elapse`, at the rate `setRate` gives.
+is moved by `elapse`, at the rate `setRate` gives. `coming` gives what will come due next, for a calendar on the screen,
+and moves nothing.
 
 ## Schedule a scene
 

@@ -10,8 +10,8 @@ tide keeps a game's time: its clocks, its calendars and what is scheduled, as ri
 - Derived facts: time until or since a tick, and the drift between two clocks, in ticks or a calendar's units.
 - Instants and recurrences on a heap per clock, due in a fixed order: every so many ticks or units, at several places
   in each week, the second Tuesday or the last Friday of a month, a list of days; a number of times, until a date or for
-  ever, and any one paused. A jump's missed occurrences come due each or once, by the schedule's policy; nothing
-  allocates after setup.
+  ever, and any one paused. A jump's missed occurrences come due each or once, by the schedule's policy, and what comes
+  next is told without moving a clock; nothing allocates after setup.
 - Snapshots that restore a moment exactly, an earlier one included, matched by name.
 - Calendars and schedules written in a story's `.river` files, registered with a story's build as one package,
   `tide.package`: the `calendar` kind of section, which declares the facts it keeps, and the schedule tags, judged
@@ -68,6 +68,11 @@ pub fn main(init: std.process.Init) !void {
         const at = time.calendar(hollin).moment(due.at);
         try stdout.interface.print("day {d}, hour {d}: the last ferry\n", .{ at.counts[1], at.places[0] });
     }
+    // and says when it next leaves, without moving it
+    for (time.coming(hour, room[0..1])) |due| {
+        const at = time.calendar(hollin).moment(due.at);
+        try stdout.interface.print("next on day {d}, hour {d}\n", .{ at.counts[1], at.places[0] });
+    }
     try stdout.interface.flush();
 }
 ```
@@ -77,6 +82,7 @@ It prints:
 ```text
 day 0, hour 18: the last ferry
 day 1, hour 18: the last ferry
+next on day 2, hour 18
 ```
 
 A story can declare the calendar and the schedules itself, and have a scene told as it comes due. [docs/game](docs/game)

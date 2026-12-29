@@ -679,6 +679,49 @@ test "one that comes at the tick it is resumed comes due, and one that ended mea
     try expect.equal(@as(u64, 10), got.due[0].at);
 }
 
+test "what comes next is what then comes due, in its order, and asking moves nothing" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{ .{ .name = "world" }, .{ .name = "sea" } }, .calendars = &.{persona}, .patterns = &.{club} });
+    defer t.deinit();
+    const threes = try t.every(clock, .{ .first = 3, .every = .{ .ticks = 3 }, .times = 4 }, 1);
+    _ = try t.at(clock, 6, 2);
+    _ = try t.every(clock, .{ .first = 0, .every = .{ .units = .{ .calendar = 0, .unit = 1, .n = 1 } }, .until = 8, .policy = .once }, 3);
+    _ = try t.every(clock, .{ .first = 0, .every = .{ .pattern = 0 } }, 4);
+    const held = try t.at(clock, 1, 5);
+    _ = try t.at(.fromRaw(1), 1, 6);
+    try std.testing.expect(t.pauseSchedule(held, true));
+    var room: [16]Tide.Due = undefined;
+    // by hand: the threes and the days that meet at a tick come as they were scheduled
+    const ats = [_]u64{ 0, 3, 4, 6, 6, 8, 9, 12, 32, 123 };
+    const keys = [_]u64{ 3, 1, 3, 1, 2, 3, 1, 1, 4, 4 };
+    for ([_]usize{ 0, 1, 5, ats.len }) |n| {
+        const coming = t.coming(clock, room[0..n]);
+        try expect.equal(n, coming.len);
+        for (coming, ats[0..n], keys[0..n]) |d, at, key| {
+            try expect.equal(at, d.at);
+            try expect.equal(key, d.key);
+            try expect.equal(@as(u64, 1), d.count);
+        }
+    }
+    try expect.equal(@as(?u64, 3), t.next(threes));
+    try expect.equal(@as(?u64, 0), t.nextKey(3));
+    // paused, it does not come; nor what was never scheduled
+    try std.testing.expect(t.next(held) == null);
+    try std.testing.expect(t.nextKey(5) == null and t.nextKey(9) == null);
+    try expect.equal(@as(u64, 0), t.now(clock));
+    // a tick at a time, that is what comes due
+    var i: usize = 0;
+    var due: [4]Tide.Due = undefined;
+    var ticks: u64 = 0;
+    while (i < ats.len) : (ticks = 1) for ((try t.advance(clock, ticks, &due)).due) |d| {
+        try expect.equal(ats[i], d.at);
+        try expect.equal(keys[i], d.key);
+        i += 1;
+    };
+    try std.testing.expect(t.next(threes) == null);
+    // fewer to come than there is room for
+    try expect.equal(@as(usize, 1), t.coming(.fromRaw(1), &room).len);
+}
+
 test "the same advances give the same due, every time" {
     var runs: [2][32]u64 = undefined;
     for (&runs) |*run| {
