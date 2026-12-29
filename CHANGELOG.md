@@ -6,25 +6,30 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Breaking
 
-- `calendar.Error` (and with it `Tide.Error`, `snapshot.Error`, `LoadError`) has `BadOutside` and `TooManyOutside`.
-- `calendar.Calendar` has a field `outside`, with a default, `calendar.Cycle` and `block.Cycle` one of the same name,
-  with a default. `calendar.Moment.cycles` holds a cycle's length on a unit it leaves out.
-- `calendar.Want.what` and its tag's enum have a member `nth`; `schedule.Every` and its tag's enum one `pattern`;
-  `schedule.Refused` has `NeverComes`; `Tide.Error` has `BadPattern` and `TooManyPatterns`, and so have
-  `snapshot.Error` and `LoadError`.
-- `schedule.Recurrence.occurrence` is `numbered`, which gives an `Occurrence`; `schedule.Recurrence.upTo` takes the
-  occurrence to count from and how many at the most, and gives how many passed and the next. They,
-  `schedule.valid` and the new `start` and `after` take a `schedule.With` where they took a calendar.
-  `schedule.firstDue` is `begin`, which gives the recurrence at its first occurrence.
-- `schedule.Recurrence` and `block.Schedule` have a field `until`, with a default; `schedule.Refused` has `EndsFirst`.
-- `Tide.Slot` has a field `paused`, with a default.
-- `Tide.calendarFor` is `Tide.with`; `Tide.take` takes no tick; `Tide.Slot.what` and `Tide.Declared.what` are a
-  `schedule.What`; `Tide.patterns` is a new field, `Tide.Options.patterns` one with a default.
-- `block.Schedule.every` is a `block.Every`. The block is version 2: a story is compiled again.
-- A snapshot is version 3: one of version 2 is refused with `BadSnapshot`.
+- A save's time is written in a new form, version 3 (`snapshot.version`): `snapshot.restore` refuses one that 0.2.3
+  wrote, with `BadSnapshot`, and leaves the tide as it was: the clocks and schedules of such a save are not read. Its
+  facts are saved apart, and are not refused by this.
+- The block is version 2 (`block.version`): a story is compiled again.
 - In a story, a comma in `at` stands between two times: `[at sunday, evening]` is `[at sunday evening]`. `until` and
   `since` take one time.
 - `[every month] [at friday]` comes on the first Friday of every month, where it came on the first one's date.
+- `until` is a tag of tide's (`keys`, `package`), so a vocabulary that has one of its own by that name renames it.
+- A cycle leaves out units: `calendar.Calendar.outside`, `calendar.Cycle.outside` and `block.Cycle.outside`, each with a
+  default. `calendar.Moment.cycles` holds a cycle's length on a unit it leaves out. `calendar.Error` has `BadOutside`
+  and `TooManyOutside`.
+- `calendar.Want.what` has a member `nth`, `schedule.Every` one `pattern`, and `schedule.Refused` has `NeverComes` and
+  `EndsFirst`: a `switch` that lists them all names it.
+- `Tide.Error` has `BadPattern` and `TooManyPatterns`, and with those of `calendar.Error` so have `snapshot.Error`,
+  `LoadError` and what gives them: `calendar.Calendar.init`, `Tide.init`, `Tide.setRate`, `Tide.pause`, `Tide.at`,
+  `Tide.after`, `Tide.every`, `Tide.take`, `Tide.advance`, `Tide.elapse`, `fromStory` and `snapshot.restore`.
+- `schedule.Recurrence.occurrence` is `schedule.Recurrence.numbered`, which gives a `schedule.Occurrence`.
+  `schedule.Recurrence.upTo` takes the occurrence to count from and how many at the most, and gives how many passed and
+  the next. `schedule.firstDue` is `schedule.begin`, which gives the recurrence at its first occurrence. These and
+  `schedule.valid` take a `schedule.With`, the calendar and the pattern, where they took a calendar.
+- A recurrence may end: `schedule.Recurrence.until` and `block.Schedule.until`, with a default.
+  `block.Schedule.every` is a `block.Every`.
+- `Tide.calendarFor` is `Tide.with`, and `Tide.take` takes no tick. `Tide.Slot.what` and `Tide.Declared.what` are a
+  `schedule.What`. `Tide.patterns` is a new field; `Tide.Slot.paused` and `Tide.Options.patterns` are new with a default.
 
 ### Added
 
