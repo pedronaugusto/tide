@@ -23,11 +23,11 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   `LoadError` and what gives them: `Calendar.init` (`calendar.Calendar.init`), `Tide.init`, `Tide.setRate`,
   `Tide.pause`, `Tide.at`, `Tide.after`, `Tide.every`, `Tide.take`, `Tide.advance`, `Tide.elapse`, `fromStory` and
   `snapshot.restore`.
-- `Recurrence.occurrence` (`schedule.Recurrence.occurrence`) is `Recurrence.numbered`, which gives a
-  `schedule.Occurrence`. `Recurrence.upTo` (`schedule.Recurrence.upTo`) takes the occurrence to count from and how
-  many at the most, and gives how many passed and the next. `schedule.firstDue` is `schedule.begin`, which gives the
-  recurrence at its first occurrence. These and `schedule.valid` take a `schedule.With`, the calendar and the pattern,
-  where they took a calendar.
+- `Tide.Recurrence.occurrence` (`Recurrence.occurrence`, `schedule.Recurrence.occurrence`) is
+  `Tide.Recurrence.numbered`, which gives a `schedule.Occurrence`. `Tide.Recurrence.upTo` (`Recurrence.upTo`,
+  `schedule.Recurrence.upTo`) takes the occurrence to count from and how many at the most, and gives how many passed
+  and the next. `schedule.firstDue` is `schedule.begin`, which gives the recurrence at its first occurrence. These and
+  `schedule.valid` take a `schedule.With`, the calendar and the pattern, where they took a calendar.
 - A recurrence may end: `schedule.Recurrence.until` and `block.Schedule.until`, with a default.
   `block.Schedule.every` is a `block.Every`.
 - `Tide.calendarFor` is `Tide.with`, and `Tide.take` takes no tick. `Tide.Slot.what` and `Tide.Declared.what` are a
