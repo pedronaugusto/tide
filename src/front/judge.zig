@@ -22,6 +22,8 @@ pub fn whole(c: *Checker, t: Tagged) Error!void {
 pub fn clock(c: *Checker, t: Tagged) Error!void {
     const name = written.only(t.tag);
     if (c.valueNamed(t.module, name)) |named| if (named == .fact and c.facts.items[named.fact.raw()].clock) return;
+    // a fact whose own row was refused has said why
+    if (try c.wasRefused(name)) return;
     try c.err(t.tag.at(0), "`{s}` is not a `(clock)` fact", .{name});
 }
 

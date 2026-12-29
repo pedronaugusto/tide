@@ -263,6 +263,8 @@ test "a schedule comes at several places in each round, and at the nth of a week
     try expectDue("[at day 9 evening, day 3, date 3]", &.{ 3 * 4, 9 * 4 + 3 });
     // from day 4 on, a Friday
     try expectDue("[every week] [at day 4 wednesday, monday]", &.{ 7 * 4, 9 * 4, 14 * 4, 16 * 4 });
+    // from June's second Tuesday, day 162, and not from the Friday before it
+    try expectDue("[every week] [at second tuesday june, friday]", &.{ 162 * 4, 165 * 4, 169 * 4, 172 * 4 });
     // every other month from January, the thirty-first where there is one
     try expectDue("[every month] [interval 2] [at date 30 noon, first monday]", &.{ 0, 30 * 4 + 1, 63 * 4, 89 * 4 + 1 });
     try expectDue("[every day] [at day 3 noon] [times 3]", &.{ 13, 17, 21 });
@@ -289,6 +291,7 @@ test "a time of several is refused where it is written, and a schedule that neve
         .{ "[every week] [at tuesday, fryday]", 16, 29, "`fryday` is not a place or a count of `civil`" },
         .{ "[every week] [at tuesday, day 3]", 16, 29, "of several times the first alone says when they begin: `day 3` does too" },
         .{ "[at tuesday, date 40]", 16, 16, "the calendar has no such time" },
+        .{ "[every month] [at friday, date 40]", 16, 29, "the calendar has no such time" },
         .{ "[every month] [at first monday date 8]", 15, 4, "this schedule never comes due: the calendar has no such time" },
         .{ "[every day] [at day 9 noon] [until day 5]", 15, 4, "this schedule ends before it first comes due: its `until` is too early" },
         .{ "[every week] [until day 40 fryday]", 16, 23, "`fryday` is not a place or a count of `civil`" },

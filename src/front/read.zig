@@ -396,12 +396,19 @@ const Reader = struct {
             const w = if (i < words.len) words[i] else one;
             var within: std.ArrayList(tide.calendar.Want) = .empty;
             var begins = w.count != null;
-            for (w.places()) |want| if (isWithin(cal, round, want)) try within.append(r.a, want) else {
+            for (w.places()) |want| {
+                if (isWithin(cal, round, want)) try within.append(r.a, want);
+                if (!saysWhen(cal, round, w, want)) continue;
                 begins = true;
                 if (i == 0) from.add(want);
-            };
+            }
             if (i > 0 and begins) {
                 try r.problem(at.?.at(i), "of several times the first alone says when they begin: `{s}` does too", .{at.?.values[i]});
+                return null;
+            }
+            // one of several that never comes would be missed by no one but its writer
+            if (words.len > 1 and within.items.len > 0 and cal.nextOf(0, within.items) == null) {
+                try r.problem(at.?.at(i), "the calendar has no such time", .{});
                 return null;
             }
             set.* = within.items;
@@ -462,6 +469,17 @@ fn isWithin(cal: *const Calendar, round: tide.calendar.Round, w: tide.calendar.W
         .cycle => |j| (round == .cycle and round.cycle == j) or cal.decl.cycles[j].unit < level,
         .nth => |n| round == .unit and n.of <= level,
     };
+}
+
+// Whether a place of `words` says from which round on: one that is not within the round, and the cycle's place such a
+// one counts, `tuesday` in `every week` at `second tuesday may`.
+fn saysWhen(cal: *const Calendar, round: tide.calendar.Round, words: written.Instant, w: tide.calendar.Want) bool {
+    if (!isWithin(cal, round, w)) return true;
+    if (w.what != .cycle) return false;
+    for (words.places()) |other| {
+        if (other.what == .nth and other.what.nth.cycle == w.what.cycle and !isWithin(cal, round, other)) return true;
+    }
+    return false;
 }
 
 // Whether a schedule at one time is a step: the same places in every round, a round of a number of units.
