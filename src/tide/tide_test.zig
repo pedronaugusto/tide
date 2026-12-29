@@ -610,6 +610,31 @@ test "a tide refused at any step, or out of memory, frees what it had made" {
     }.made, .{});
 }
 
+test "a restore that memory runs out for leaves the tide as it was and frees what it read" {
+    const options: Tide.Options = .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{persona}, .patterns = &.{club}, .room = 4 };
+    var t = try Tide.init(gpa, options);
+    defer t.deinit();
+    _ = try t.every(clock, .{ .first = 0, .every = .{ .pattern = 0 } }, 1);
+    const paused = try t.every(clock, .{ .first = 0, .every = .{ .units = .{ .calendar = 0, .unit = 1, .n = 1 } }, .until = 90 }, 2);
+    try std.testing.expect(t.pauseSchedule(paused, true));
+    var buf: [4]Tide.Due = undefined;
+    _ = try t.advance(clock, 40, &buf);
+    const saved = try snapshot.write(&t, gpa);
+    defer gpa.free(saved);
+    try std.testing.checkAllAllocationFailures(gpa, struct {
+        fn restored(a: std.mem.Allocator, made: Tide.Options, bytes: []const u8) !void {
+            var into = try Tide.init(a, made);
+            defer into.deinit();
+            const report = snapshot.restore(&into, bytes) catch |e| {
+                try expect.equal(@as(u64, 0), into.now(clock));
+                return e;
+            };
+            try expect.equal(snapshot.Report{}, report);
+            try expect.equal(@as(u64, 40), into.now(clock));
+        }
+    }.restored, .{ options, saved });
+}
+
 test "cancelled schedules never come due, and their room is taken again" {
     var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .room = 1 });
     defer t.deinit();
