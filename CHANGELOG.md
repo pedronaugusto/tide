@@ -9,18 +9,38 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 - `calendar.Error` (and with it `Tide.Error`, `snapshot.Error`, `LoadError`) has `BadOutside` and `TooManyOutside`.
 - `calendar.Calendar` has a field `outside`, with a default, `calendar.Cycle` and `block.Cycle` one of the same name,
   with a default. `calendar.Moment.cycles` holds a cycle's length on a unit it leaves out.
-- The block is version 2: a story is compiled again.
+- `calendar.Want.what` and its tag's enum have a member `nth`; `schedule.Every` and its tag's enum one `pattern`;
+  `schedule.Refused` has `NeverComes`; `Tide.Error` has `BadPattern` and `TooManyPatterns`, and so have
+  `snapshot.Error` and `LoadError`.
+- `schedule.Recurrence.occurrence` is `numbered`, which gives an `Occurrence`; `schedule.Recurrence.upTo` takes the
+  occurrence to count from and how many at the most, and gives how many passed and the next. They,
+  `schedule.valid` and the new `start` and `after` take a `schedule.With` where they took a calendar.
+  `schedule.firstDue` is `begin`, which gives the recurrence at its first occurrence.
+- `Tide.calendarFor` is `Tide.with`; `Tide.take` takes no tick; `Tide.Slot.what` and `Tide.Declared.what` are a
+  `schedule.What`; `Tide.patterns` is a new field, `Tide.Options.patterns` one with a default.
+- `block.Schedule.every` is a `block.Every`. The block is version 2: a story is compiled again.
+- A snapshot is version 3: one of version 2 is refused with `BadSnapshot`.
+- In a story, a comma in `at` stands between two times: `[at sunday, evening]` is `[at sunday evening]`. `until` and
+  `since` take one time.
+- `[every month] [at friday]` comes on the first Friday of every month, where it came on the first one's date.
 
 ### Added
 
 - Feast days outside the week: a cycle leaves out the units its `outside` names, `[outside midwinter, midsummer]` in a
   story, and goes on after them. Its fact is `outside` there.
+- Patterns (`tide.Pattern`): a schedule at several places in each round, `[every week] [at tuesday noon, friday]`; at the
+  nth of a cycle's places in a longer unit, `[every month] [at second tuesday]`, `[at last friday]`; or at a list of
+  times, `[at day 3, day 9 evening]`. The game's own follow one by `Options.patterns` and `schedule.Every.pattern`.
 - `Calendar.nextOf`, `momentOf`, `repeats`, `down` and `sizeOf`, in the calendar's own ticks.
 
 ### Changed
 
 - `Calendar.next` goes from place to place it wants instead of unit by unit, and says at once that a time never comes,
   where it looked through a million units first.
+- A step of a calendar's units keeps every place in them: noon on the thirty-first is noon on a shorter month's last day,
+  where it was that day's last tick, and the first of March is that in a leap year too.
+- A schedule of the story's that a save cannot be matched to in its new form comes due as the story declares it now,
+  where it was dropped.
 
 ## [0.2.3] - 2026-12-27
 

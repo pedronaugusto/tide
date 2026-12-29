@@ -14,6 +14,7 @@ const std = @import("std");
 const expect = @import("shakedown").expect;
 const calendar = @import("calendar.zig");
 const schedule = @import("schedule.zig");
+const pattern = @import("pattern.zig");
 const aegis = @import("aegis");
 
 /// The block's name in a compiled story.
@@ -30,7 +31,7 @@ pub const max_derived = 256;
 pub const max_schedules = 1 << 16;
 /// As a calendar holds them: a calendar that holds together is written and read whole.
 pub const max_sizes = calendar.max_sizes;
-/// The most sets of places in one list: the ways of saying what a cycle leaves out.
+/// The most sets of places, or of ticks, in one list: what a cycle leaves out, the times of one schedule.
 pub const max_sets = 64;
 /// The most places in one set.
 pub const max_wants = 32;
@@ -92,13 +93,21 @@ pub const Derived = struct {
     },
 };
 
+/// How a schedule comes again: as `schedule.Every`, a pattern written out.
+pub const Every = union(enum) {
+    ticks: u64,
+    units: struct { calendar: u8, unit: u8, n: u64 },
+    /// It is known by the schedule's section.
+    pattern: pattern.Pattern,
+};
+
 pub const Schedule = struct {
     /// The section that carries it, which is the key it comes due with.
     section: u32,
     clock: u8,
     first: u64,
     /// Null for one instant.
-    every: ?schedule.Every = null,
+    every: ?Every = null,
     times: ?u64 = null,
     policy: schedule.Policy = .each,
 };
@@ -191,9 +200,42 @@ const Writer = struct {
                         try w.int(u8, 1);
                         try w.int(u8, j);
                     },
+                    .nth => |n| {
+                        try w.int(u8, 2);
+                        try w.int(u8, n.cycle);
+                        try w.int(u8, n.of);
+                        try w.int(u8, @intFromBool(n.last));
+                    },
                 }
                 try w.int(u64, want.value);
             }
+        }
+    }
+
+    fn followed(w: *Writer, p: pattern.Pattern) error{OutOfMemory}!void {
+        switch (p) {
+            .places => |x| {
+                try w.int(u8, 0);
+                try w.int(u8, x.calendar);
+                switch (x.of) {
+                    .unit => |u| {
+                        try w.int(u8, 0);
+                        try w.int(u8, u);
+                    },
+                    .cycle => |j| {
+                        try w.int(u8, 1);
+                        try w.int(u8, j);
+                    },
+                }
+                try w.int(u64, x.n);
+                try w.sets(x.sets);
+            },
+            .ticks => |ticks| {
+                try w.int(u8, 1);
+                aegis.assert.invariant(ticks.len <= max_sets, "a list holds at most max_sets ticks, as the compiler builds it");
+                try w.int(u8, @intCast(ticks.len)); // safe: asserted above
+                for (ticks) |t| try w.int(u64, t);
+            },
         }
     }
 
@@ -244,6 +286,10 @@ const Writer = struct {
                 try w.int(u8, u.unit);
                 try w.int(u64, u.n);
             },
+            .pattern => |p| {
+                try w.int(u8, 3);
+                try w.followed(p);
+            },
         } else try w.int(u8, 0);
         try w.int(u8, @intFromBool(s.times != null));
         try w.int(u64, s.times orelse 0);
@@ -263,7 +309,7 @@ pub fn read(arena: std.mem.Allocator, bytes: []const u8) Error!Plan {
     const derived = try arena.alloc(Derived, try r.count(u16, max_derived));
     for (derived) |*d| d.* = try r.derived();
     const scheds = try arena.alloc(Schedule, try r.count(u32, max_schedules));
-    for (scheds) |*s| s.* = try r.sched();
+    for (scheds) |*s| s.* = try r.sched(arena);
     if (r.i != bytes.len) return error.Malformed;
     return .{ .clocks = clocks, .calendars = cals, .derived = derived, .schedules = scheds };
 }
@@ -316,6 +362,34 @@ const Reader = struct {
         return c;
     }
 
+    fn boolean(r: *Reader) Error!bool {
+        return switch (try r.int(u8)) {
+            0 => false,
+            1 => true,
+            else => error.Malformed,
+        };
+    }
+
+    fn followed(r: *Reader, arena: std.mem.Allocator) Error!pattern.Pattern {
+        switch (try r.int(u8)) {
+            0 => {
+                const id = try r.int(u8);
+                const of: calendar.Round = switch (try r.int(u8)) {
+                    0 => .{ .unit = try r.int(u8) },
+                    1 => .{ .cycle = try r.int(u8) },
+                    else => return error.Malformed,
+                };
+                return .{ .places = .{ .calendar = id, .of = of, .n = try r.int(u64), .sets = try r.sets(arena) } };
+            },
+            1 => {
+                const ticks = try arena.alloc(u64, try r.count(u8, max_sets));
+                for (ticks) |*t| t.* = try r.int(u64);
+                return .{ .ticks = ticks };
+            },
+            else => return error.Malformed,
+        }
+    }
+
     fn sets(r: *Reader, arena: std.mem.Allocator) Error![]const []const calendar.Want {
         const list = try arena.alloc([]const calendar.Want, try r.count(u8, max_sets));
         for (list) |*set| {
@@ -323,6 +397,7 @@ const Reader = struct {
             for (wants) |*want| want.* = .{ .what = switch (try r.int(u8)) {
                 0 => .{ .place = try r.int(u8) },
                 1 => .{ .cycle = try r.int(u8) },
+                2 => .{ .nth = .{ .cycle = try r.int(u8), .of = try r.int(u8), .last = try r.boolean() } },
                 else => return error.Malformed,
             }, .value = try r.int(u64) };
             set.* = wants;
@@ -348,21 +423,18 @@ const Reader = struct {
         };
     }
 
-    fn sched(r: *Reader) Error!Schedule {
+    fn sched(r: *Reader, arena: std.mem.Allocator) Error!Schedule {
         var s: Schedule = .{ .section = try r.int(u32), .clock = try r.int(u8), .first = try r.int(u64) };
         s.every = switch (try r.int(u8)) {
             0 => null,
             1 => .{ .ticks = try r.int(u64) },
             2 => .{ .units = .{ .calendar = try r.int(u8), .unit = try r.int(u8), .n = try r.int(u64) } },
+            3 => .{ .pattern = try r.followed(arena) },
             else => return error.Malformed,
         };
-        const has_times = try r.int(u8);
+        const has_times = try r.boolean();
         const times = try r.int(u64);
-        s.times = switch (has_times) {
-            0 => null,
-            1 => times,
-            else => return error.Malformed,
-        };
+        s.times = if (has_times) times else null;
         s.policy = switch (try r.int(u8)) {
             0 => .each,
             1 => .once,

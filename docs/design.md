@@ -71,9 +71,16 @@ change:
 
 - **Instants:** `at(clock, tick)`, and `after(clock, n)` from now.
 - **Recurrences:** a first tick and a step, every so many ticks or every so many of a calendar's units (at the same
-  place in each: the first of every month, a place past a shorter month's end on its last tick), a number of times
-  or for ever. A recurrence is its declaration and the number of its next occurrence; each occurrence is worked
-  out when needed, one at a time.
+  places in each: the thirty-first of every month at noon, on a shorter month's last day at noon), a number of times
+  or for ever. A recurrence is its declaration and its next occurrence; each occurrence is worked out from the one
+  before when needed, one at a time.
+- **Patterns:** what one step does not say. In every round, or every so many, of a unit or a cycle, at each of several
+  sets of places: Tuesdays at noon and Fridays, the second Tuesday of the month, the last Friday of the year. Or a list
+  of ticks. A pattern is declared with the calendars, by a name, and a schedule follows it by its place among them. So a
+  schedule stays one small slot whatever its pattern says, thousands may follow one, and a snapshot keeps the name and
+  no calendar's inside. A set of plain places falls in every round, past a shorter unit's end on its last; one with a
+  week's day is looked for, and a round that has no fifth Friday is passed by. That a pattern never comes is known by
+  the calendar coming round, and the schedule is refused.
 - **One queue a clock:** a binary heap by tick, then by the order things were scheduled in, so equal ticks come due
   in a fixed order. It keeps each schedule's place, so cancelling removes it where it is and the heap holds nothing
   dead. Its room is set when tide is made; nothing allocates after.
@@ -98,7 +105,8 @@ back, so a restore to an earlier moment comes due exactly as the first time.
 
 A schedule the story declares is saved by its section's name, for its key is the section's id, which a patched story
 numbers anew. Restored under the patched story it comes due with the section's id there, at the times it was saved
-with; one whose section schedules nothing any more is dropped and reported. The snapshot lists every schedule the
+with, and a pattern goes on from there as the story now has it; one whose section schedules nothing any more is dropped
+and reported, and one whose section now comes in another way is dropped and taken as declared. The snapshot lists every schedule the
 saved story declared, spent and cancelled ones too, so those stay over, and one the patch added is told from them: it
 comes due as declared from the saved moment on, and is reported. A schedule the game made keeps the key the game gave
 it, so a key of the game's own is best one that means the same after a patch.
@@ -159,9 +167,16 @@ facts (time):
   number of ticks, or `drift` against another clock, `per` a unit of fixed size.
 - **An instant** is words in the calendar's own facts: a count (`day 34`) and places, each a place fact and its
   value (`weekday sunday`) or a place's name alone where no other place takes it (`sunday evening`); the first
-  tick at or after the count's start where every place holds. A schedule is one instant (`at`) or a recurrence
-  (`every` a unit or cycle, from `at` where it is given, `interval`, `times`, `policy each|once`); `calendar name`
-  says which where a story has several, else the calendar its `at` names.
+  tick at or after the count's start where every place holds. `second tuesday` and `last friday` count a cycle's place
+  in a longer unit: the one named beside it (`second sunday may`), else the one the schedule comes `every` of. A
+  calendar that names a place `second` keeps that word for it.
+- **A schedule** is one or several instants (`[at day 3, day 9 evening]`) or a recurrence (`every` a unit or cycle, `at`
+  one or several places, `interval`, `times`, `policy each|once`); `calendar name` says which where a story has several,
+  else the calendar its `at` names. A comma stands between times, a space between the words of one. Of a recurrence's
+  places, those finer than what it comes every of are in each round (`[every week] [at tuesday noon, friday]`), and a
+  coarser one, or a count, says from when (`[every day] [at day 3 noon]`), in the first of several times alone, for it
+  is said of them all. The compiler writes a step where a step says it and a pattern where it does not; a writer never
+  chooses.
 - **Checked inside riverrun's check.** Each of tide's tags is judged where it stands (`Schema.Value.judge`): an instant
   against its calendar, `every` and `cycle` against its units, `clock` and `drift` against the story's `(clock)` facts,
   a number as a whole one, 0 or more, so `[at sundy evening]` fails with its file and line. What only the whole shows
@@ -187,7 +202,7 @@ the result as tide's block (version 2) in the compiled story: the clocks, the ca
 cycles, the time facts, and the schedules, each keyed by the section that carries it. Loading is then a
 translation: `tide.fromStory(gpa, story, store, options)` checks the block against the story it came with (every
 fact of its kind, every section there), takes the names from the story, starts the tide and takes each schedule,
-which comes due with its section's id as its key. The story's schedules have their room whatever their number, and
+which comes due with its section's id as its key, a pattern known by its section's name. The story's schedules have their room whatever their number, and
 `options.room` is what the game schedules on top of them. A story that declares no time has no block. The reader
 refuses any block cut short, too long, with a count past its bound or an unknown tag; it has a fuzz target.
 
@@ -228,7 +243,7 @@ riverrun for facts and `(clock)` facts; aegis for ids and bounds; shakedown for 
 
 ## Bounds
 
-Clocks 32, calendars 16, derived facts 256, schedules held at once 1,048,576 (the host's `room`, on top of the
+Clocks 32, calendars 16, derived facts 256, patterns 65,536, times of one schedule in a story 64, schedules held at once 1,048,576 (the host's `room`, on top of the
 story's own where a story is loaded), units 8 and cycles 8 a calendar, 4,800 sizes in a unit's repeating list, a
 clock's tick to `maxInt(i64)` as a riverrun int; a cycle leaves out at most 16,384 stretches before the calendar comes
 round; `next` takes at most a million steps, each to where a place it wants next holds. Each is a named error.

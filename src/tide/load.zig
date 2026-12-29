@@ -7,6 +7,7 @@ const std = @import("std");
 const riverrun = @import("riverrun");
 const block = @import("block.zig");
 const calendar = @import("calendar.zig");
+const schedule = @import("schedule.zig");
 const Tide = @import("Tide.zig");
 
 const story = riverrun.story;
@@ -48,6 +49,7 @@ pub fn fromStory(gpa: std.mem.Allocator, s: *const story.Story, store: ?facts.St
         .clocks = try clocks(a, s, plan),
         .calendars = try calendars(a, s, plan),
         .derived = try derived(a, s, plan),
+        .patterns = try patterns(a, s, plan),
         .room = std.math.add(u32, own, options.room) catch return error.RoomTooLarge,
         .store = store,
     });
@@ -55,27 +57,37 @@ pub fn fromStory(gpa: std.mem.Allocator, s: *const story.Story, store: ?facts.St
     owned = false;
     errdefer t.deinit();
     const declared = try a.alloc(Tide.Declared, plan.schedules.len);
-    for (declared, plan.schedules) |*d, p| {
+    var followed: u16 = 0;
+    for (declared, plan.schedules, 0..) |*d, p, i| {
         if (p.section >= s.len(.sections) or p.clock >= t.clocks.len) return error.NotThisStory;
-        d.* = .{
-            .name = s.section(.fromRaw(p.section)).name,
-            .key = p.section,
-            .clock = .fromRaw(p.clock),
-            .what = if (p.every) |every|
-                .{ .recurrence = .{ .r = .{ .first = p.first, .every = every, .times = p.times, .policy = p.policy }, .next = 0 } }
-            else
-                .{ .instant = p.first },
-        };
+        const clock: Tide.ClockId = .fromRaw(p.clock);
+        const token = if (p.every) |e| blk: {
+            const every: schedule.Every = switch (e) {
+                .ticks => |n| .{ .ticks = n },
+                .units => |u| .{ .units = .{ .calendar = u.calendar, .unit = u.unit, .n = u.n } },
+                .pattern => .{ .pattern = followed },
+            };
+            if (e == .pattern) followed +|= 1;
+            break :blk try t.every(clock, .{ .first = p.first, .every = every, .times = p.times, .policy = p.policy }, p.section);
+        } else try t.at(clock, p.first, p.section);
+        const slot = &t.slots[token.slot];
+        slot.declared = @intCast(i); // safe: the block holds at most max_schedules
+        d.* = .{ .name = s.section(.fromRaw(p.section)).name, .key = p.section, .clock = clock, .what = slot.what };
     }
     t.declared = declared;
-    for (declared, 0..) |d, i| {
-        const token = switch (d.what) {
-            .instant => |at| try t.at(d.clock, at, d.key),
-            .recurrence => |rec| try t.every(d.clock, rec.r, d.key),
-        };
-        t.slots[token.slot].declared = @intCast(i); // safe: the block holds at most max_schedules
-    }
     return t;
+}
+
+// The patterns the schedules follow, in the schedules' order, each by the name of the section that carries it.
+fn patterns(a: std.mem.Allocator, s: *const story.Story, plan: block.Plan) Error![]const Tide.PatternDecl {
+    var out: std.ArrayList(Tide.PatternDecl) = .empty;
+    for (plan.schedules) |p| {
+        const every = p.every orelse continue;
+        if (every != .pattern) continue;
+        if (p.section >= s.len(.sections)) return error.NotThisStory;
+        try out.append(a, .{ .name = s.section(.fromRaw(p.section)).name, .pattern = every.pattern });
+    }
+    return out.items;
 }
 
 const Want = enum {

@@ -63,21 +63,21 @@ pub fn per(c: *Checker, t: Tagged) Error!void {
 
 /// `until day 34`, `since day 2`: an instant of this calendar.
 pub fn instant(c: *Checker, t: Tagged) Error!void {
-    try words(c, t, c.section(t.section.?).node);
+    try words(c, t, c.section(t.section.?).node, null);
 }
 
-/// `at sunday evening`: an instant of the calendar the schedule means.
+/// `at sunday evening`, `at tuesday, friday`: instants of the calendar the schedule means.
 pub fn at(c: *Checker, t: Tagged) Error!void {
     const i = written.calendarFor(c.sections.items, t.beside) orelse return;
-    try words(c, t, c.sections.items[i].node);
+    try words(c, t, c.sections.items[i].node, written.everyOf(t.beside));
 }
 
-// An instant's words, refused over all of them: the writer's time is what is wrong, not the key.
-fn words(c: *Checker, t: Tagged, s: *const riverrun.syntax.ast.Section) Error!void {
-    switch (try written.instant(c.arena, s, t.tag.values)) {
+// Each instant's words, refused where they are: the writer's time is what is wrong, not the key.
+fn words(c: *Checker, t: Tagged, s: *const riverrun.syntax.ast.Section, round: ?[]const u8) Error!void {
+    for (t.tag.values, 0..) |v, i| switch (try written.instant(c.arena, s, v, round)) {
         .instant => {},
-        .problem => |p| try c.err(if (t.tag.values.len == 0) t.tag.key.span else t.tag.at(0).join(t.tag.at(t.tag.values.len - 1)), "{s}", .{p}),
-    }
+        .problem => |p| try c.err(t.tag.at(i), "{s}", .{p}),
+    };
 }
 
 /// `every week`: a unit or a cycle of the calendar the schedule means.

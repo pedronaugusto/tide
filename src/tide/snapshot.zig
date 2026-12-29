@@ -4,7 +4,7 @@
 //! as well, so tide alone restores a moment exactly, and a restore writes
 //! the facts back from it.
 //!
-//! Clocks and calendars are matched by name, and a schedule the story
+//! Clocks, calendars and patterns are matched by name, and a schedule the story
 //! declares by the name of the section that carries it, so a save survives a
 //! game that adds or renames one, and what no longer matches is reported, not
 //! guessed. A schedule the game made keeps the key the game gave it.
@@ -15,19 +15,21 @@
 //!     "TIDESNAP" version:u16
 //!     clocks:u16   { name now:u64 ticks:u32 per:u32 carry:u64 paused:u8 }
 //!     calendars:u16 { name }
+//!     patterns:u32 { name }
 //!     declared:u32 { name }
 //!     next_order:u64
 //!     slots:u32    { clock:u16 whose order:u64 kind:u8 instant | recurrence }
 //!     whose      = 0 key:u64 | 1 declared:u64
 //!     instant    = at:u64
-//!     recurrence = first:u64 every times policy:u8 next:u64
-//!     every      = 0 step:u64 | 1 calendar:u16 unit:u8 n:u64
+//!     recurrence = first:u64 every times policy:u8 next:u64 made:u64
+//!     every      = 0 step:u64 | 1 calendar:u16 unit:u8 n:u64 | 2 pattern:u16 due:u64
 //!     times      = 0 | 1 n:u64
 //!     name       = len:u16 bytes
 //!
 //! The declared are the story's schedules, those that will come due no more
 //! among them, which is how a restore tells one that is spent from one the
-//! saved story did not have. Every slot's order is below next_order, and
+//! saved story did not have. A pattern's next occurrence is saved as its tick,
+//! for only the pattern it was could work it out. Every slot's order is below next_order, and
 //! next_order at most max_order. Little-endian throughout.
 
 const std = @import("std");
@@ -37,7 +39,7 @@ const schedule = @import("schedule.zig");
 const queue = @import("queue.zig");
 
 pub const magic = "TIDESNAP";
-pub const version: u16 = 2;
+pub const version: u16 = 3;
 /// The furthest a saved tide's orders go: it has as many again to give before a u64 runs out.
 const max_order: u64 = std.math.maxInt(i64);
 
@@ -55,11 +57,11 @@ pub const Report = struct {
     dropped_clocks: u32 = 0,
     /// Clocks this tide has that the save did not: they keep their tick.
     missing_clocks: u32 = 0,
-    /// Schedules on a dropped clock, in a calendar's units that no longer fit, or of a section the story schedules no
-    /// more.
+    /// Schedules on a dropped clock, in a calendar's units that no longer fit, by a pattern that is gone, or of a section
+    /// the story schedules no more.
     dropped_schedules: u32 = 0,
-    /// Schedules this tide's story declares that the saved one did not. What they declare from the saved moment on
-    /// comes due.
+    /// Schedules this tide's story declares that the saved one did not, or whose saved form it dropped. What they
+    /// declare from the saved moment on comes due.
     missing_schedules: u32 = 0,
     /// Why the store refused a fact, null when every fact was written. Tide is at the saved moment all the same;
     /// `Tide.sync` writes its facts again.
@@ -96,6 +98,8 @@ fn writeAll(t: *const Tide, w: *std.Io.Writer, live: []const u32) std.Io.Writer.
     }
     try w.writeInt(u16, @intCast(t.calendars.len), .little); // safe: max_calendars
     for (t.calendars) |b| try name(w, b.calendar.decl.name);
+    try w.writeInt(u32, @intCast(t.patterns.len), .little); // safe: max_patterns
+    for (t.patterns) |p| try name(w, p.name);
     try w.writeInt(u32, @intCast(t.declared.len), .little); // safe: at most the block's max_schedules
     for (t.declared) |d| try name(w, d.name);
     try w.writeInt(u64, t.next_order, .little);
@@ -132,11 +136,17 @@ fn slot(w: *std.Io.Writer, s: Tide.Slot) std.Io.Writer.Error!void {
                     try w.writeByte(u.unit);
                     try w.writeInt(u64, u.n, .little);
                 },
+                .pattern => |i| {
+                    try w.writeByte(2);
+                    try w.writeInt(u16, i, .little);
+                    try w.writeInt(u64, rec.next.at, .little);
+                },
             }
             try w.writeByte(@intFromBool(rec.r.times != null));
             try w.writeInt(u64, rec.r.times orelse 0, .little);
             try w.writeByte(@backingInt(rec.r.policy));
-            try w.writeInt(u64, rec.next, .little);
+            try w.writeInt(u64, rec.next.k, .little);
+            try w.writeInt(u64, rec.made, .little);
         },
     }
 }
@@ -148,11 +158,12 @@ const SavedClock = struct { name: []const u8, now: u64, meter: @import("rate.zig
 /// The game's key, or the schedule of the story's by its place in the saved declared.
 const Whose = union(enum) { game: u64, story: u32 };
 
-const SavedSlot = struct { clock: u16, whose: Whose, order: u64, what: @FieldType(Tide.Slot, "what") };
+const SavedSlot = struct { clock: u16, whose: Whose, order: u64, what: schedule.What };
 
 const Saved = struct {
     clocks: []SavedClock,
     calendars: [][]const u8,
+    patterns: [][]const u8,
     declared: [][]const u8,
     next_order: u64,
     slots: []SavedSlot,
@@ -160,6 +171,7 @@ const Saved = struct {
     fn deinit(s: *Saved, gpa: std.mem.Allocator) void {
         gpa.free(s.clocks);
         gpa.free(s.calendars);
+        gpa.free(s.patterns);
         gpa.free(s.declared);
         gpa.free(s.slots);
     }
@@ -204,6 +216,9 @@ fn read(t: *const Tide, r: *Reader) Error!Saved {
     const calendars = try t.gpa.alloc([]const u8, n_calendars);
     errdefer t.gpa.free(calendars);
     for (calendars) |*c| c.* = try r.name();
+    const patterns = try t.gpa.alloc([]const u8, try r.count(name_bytes));
+    errdefer t.gpa.free(patterns);
+    for (patterns) |*p| p.* = try r.name();
     const declared = try t.gpa.alloc([]const u8, try r.count(name_bytes));
     errdefer t.gpa.free(declared);
     for (declared) |*d| d.* = try r.name();
@@ -211,17 +226,21 @@ fn read(t: *const Tide, r: *Reader) Error!Saved {
     if (next_order > max_order) return error.BadSnapshot;
     const slots = try t.gpa.alloc(SavedSlot, try r.count(slot_bytes));
     errdefer t.gpa.free(slots);
-    for (slots) |*s| s.* = try readSlot(r, n_clocks, n_calendars, declared.len, next_order);
-    return .{ .clocks = clocks, .calendars = calendars, .declared = declared, .next_order = next_order, .slots = slots };
+    const held_by: Counts = .{ .clocks = n_clocks, .calendars = n_calendars, .patterns = patterns.len, .declared = declared.len };
+    for (slots) |*s| s.* = try readSlot(r, held_by, next_order);
+    return .{ .clocks = clocks, .calendars = calendars, .patterns = patterns, .declared = declared, .next_order = next_order, .slots = slots };
 }
 
-fn readSlot(r: *Reader, n_clocks: u16, n_calendars: u16, n_declared: usize, next_order: u64) Error!SavedSlot {
+// How many of each a slot may name.
+const Counts = struct { clocks: usize, calendars: usize, patterns: usize, declared: usize };
+
+fn readSlot(r: *Reader, of: Counts, next_order: u64) Error!SavedSlot {
     const clock = try r.int(u16);
-    if (clock >= n_clocks) return error.BadSnapshot;
+    if (clock >= of.clocks) return error.BadSnapshot;
     const of_story = try r.int(u8);
     if (of_story > 1) return error.BadSnapshot;
     const key = try r.int(u64);
-    if (of_story == 1 and key >= n_declared) return error.BadSnapshot;
+    if (of_story == 1 and key >= of.declared) return error.BadSnapshot;
     const whose: Whose = if (of_story == 1) .{ .story = @intCast(key) } else .{ .game = key }; // safe: below a u32 count
     const order = try r.int(u64);
     if (order >= next_order) return error.BadSnapshot;
@@ -233,27 +252,38 @@ fn readSlot(r: *Reader, n_clocks: u16, n_calendars: u16, n_declared: usize, next
         },
         1 => {
             const first = try r.int(u64);
+            var due: u64 = 0;
             const every: schedule.Every = switch (try r.int(u8)) {
                 0 => .{ .ticks = try r.int(u64) },
                 1 => .{ .units = .{ .calendar = std.math.cast(u8, try r.int(u16)) orelse return error.BadSnapshot, .unit = try r.int(u8), .n = try r.int(u64) } },
+                2 => blk: {
+                    const pattern = try r.int(u16);
+                    due = try r.int(u64);
+                    if (pattern >= of.patterns or due > Tide.max_tick) return error.BadSnapshot;
+                    break :blk .{ .pattern = pattern };
+                },
                 else => return error.BadSnapshot,
             };
-            if (every == .units and every.units.calendar >= n_calendars) return error.BadSnapshot;
+            if (every == .units and every.units.calendar >= of.calendars) return error.BadSnapshot;
             const has_times = try r.int(u8);
             const times = try r.int(u64);
             const policy = try r.int(u8);
             const next = try r.int(u64);
+            const made = try r.int(u64);
             if (first > Tide.max_tick or has_times > 1 or policy > 1) return error.BadSnapshot;
-            if (has_times == 1 and next >= times) return error.BadSnapshot;
+            if (has_times == 1 and made >= times) return error.BadSnapshot;
             const rec: schedule.Recurrence = .{ .first = first, .every = every, .times = if (has_times == 1) times else null, .policy = @fromBackingInt(@intCast(policy)) };
-            return .{ .clock = clock, .whose = whose, .order = order, .what = .{ .recurrence = .{ .r = rec, .next = next } } };
+            return .{ .clock = clock, .whose = whose, .order = order, .what = .{ .recurrence = .{ .r = rec, .next = .{ .k = next, .at = due }, .made = made } } };
         },
         else => return error.BadSnapshot,
     }
 }
 
-// A schedule this tide takes, and when it next comes due.
-const Held = struct { clock: Tide.ClockId, key: u64, declared: ?u32, order: u64, what: @FieldType(Tide.Slot, "what"), due: u64 };
+// A schedule this tide takes.
+const Held = struct { clock: Tide.ClockId, key: u64, declared: ?u32, order: u64, what: schedule.What };
+
+// The tide's by their names, each by its place.
+const ByName = std.StringHashMapUnmanaged(u32);
 
 // What a snapshot is to this tide: the clocks it has of the saved, the schedules it takes and what matched nothing.
 const Resolved = struct {
@@ -278,8 +308,11 @@ fn resolve(t: *const Tide, saved: Saved) error{OutOfMemory}!Resolved {
         if (!found) report.missing_clocks += 1;
     }
     // the story's schedules by their section's name, each with whether the saved story declared it
-    var by_name: std.StringHashMapUnmanaged(u32) = .empty;
+    var by_name: ByName = .empty;
     defer by_name.deinit(t.gpa);
+    var patterns: ByName = .empty;
+    defer patterns.deinit(t.gpa);
+    for (t.patterns, 0..) |p, i| try patterns.put(t.gpa, p.name, @intCast(i)); // safe: at most max_patterns
     for (t.declared, 0..) |d, i| try by_name.put(t.gpa, d.name, @intCast(i)); // safe: at most the block's max_schedules
     const known = try t.gpa.alloc(bool, t.declared.len);
     defer t.gpa.free(known);
@@ -287,31 +320,34 @@ fn resolve(t: *const Tide, saved: Saved) error{OutOfMemory}!Resolved {
     for (saved.declared) |n| if (by_name.get(n)) |i| {
         known[i] = true;
     };
-    for (saved.slots) |s| try out.slots.append(t.gpa, held(t, saved, &out.clocks, &by_name, s) orelse {
+    for (saved.slots) |s| try out.slots.append(t.gpa, held(t, saved, &out.clocks, &by_name, &patterns, s) orelse {
         report.dropped_schedules += 1;
+        // a section that still schedules, but not so that what was saved fits it, is taken as the story declares it now
+        if (s.whose == .story) if (by_name.get(saved.declared[s.whose.story])) |i| {
+            known[i] = false;
+        };
         continue;
     });
     // what the story gained since, after what was saved: what is over by then is over
     for (t.declared, known, 0..) |d, was, i| if (!was) {
         report.missing_schedules += 1;
         const what = from(t, d.what, nowOf(t, saved, d.clock)) orelse continue;
-        const due = dueOf(t, what) orelse continue;
-        try out.slots.append(t.gpa, .{ .clock = d.clock, .key = d.key, .declared = @intCast(i), .order = out.next_order, .what = what, .due = due }); // safe: as above
+        try out.slots.append(t.gpa, .{ .clock = d.clock, .key = d.key, .declared = @intCast(i), .order = out.next_order, .what = what }); // safe: as above
         out.next_order += 1;
     };
     return out;
 }
 
-// A saved schedule in this tide; null where its clock, its calendar's unit or its section is gone.
-fn held(t: *const Tide, saved: Saved, clocks: []const ?Tide.ClockId, by_name: *const std.StringHashMapUnmanaged(u32), s: SavedSlot) ?Held {
+// A saved schedule in this tide; null where its clock, its calendar's unit, its pattern or its section is gone.
+fn held(t: *const Tide, saved: Saved, clocks: []const ?Tide.ClockId, by_name: *const ByName, patterns: *const ByName, s: SavedSlot) ?Held {
     const clock = clocks[s.clock] orelse return null;
-    const what = remap(t, s.what, saved.calendars, clock) orelse return null;
+    const what = remap(t, s.what, saved, patterns, clock) orelse return null;
     const declared: ?u32 = switch (s.whose) {
         .game => null,
         .story => |i| by_name.get(saved.declared[i]) orelse return null,
     };
     const key = if (declared) |i| t.declared[i].key else s.whose.game;
-    return .{ .clock = clock, .key = key, .declared = declared, .order = s.order, .what = what, .due = dueOf(t, what) orelse return null };
+    return .{ .clock = clock, .key = key, .declared = declared, .order = s.order, .what = what };
 }
 
 // Where `clock` is once the saved moment is back: a clock the save does not have keeps its tick.
@@ -322,15 +358,15 @@ fn nowOf(t: *const Tide, saved: Saved, clock: Tide.ClockId) u64 {
 }
 
 // What a declared schedule still has to come from tick `now` on, null where nothing.
-fn from(t: *const Tide, what: @FieldType(Tide.Slot, "what"), now: u64) ?@FieldType(Tide.Slot, "what") {
-    switch (what) {
-        .instant => |at| return if (at < now) null else what,
-        .recurrence => |rec| {
-            const passed = if (now == 0) 0 else rec.r.upTo(0, now - 1, t.calendarFor(rec.r));
-            if (rec.r.times) |n| if (passed >= n) return null;
-            return .{ .recurrence = .{ .r = rec.r, .next = passed } };
-        },
-    }
+fn from(t: *const Tide, what: schedule.What, now: u64) ?schedule.What {
+    if (what.due() >= now) return what;
+    if (what == .instant) return null;
+    var course = what.recurrence;
+    const passed = course.r.upTo(course.next, now - 1, course.left(), t.with(course.r));
+    course.made += passed.count;
+    if (course.left() == 0) return null;
+    course.next = passed.next orelse return null;
+    return .{ .recurrence = course };
 }
 
 // Replaces tide's clocks' state and every schedule with the resolved, for which there is room, then writes the facts.
@@ -351,7 +387,7 @@ fn apply(t: *Tide, saved: Saved, resolved: Resolved) Error!Report {
     for (resolved.slots.items) |s| {
         // taken in the order it had, so equal ticks come due as they did
         t.next_order = s.order;
-        const token = try t.take(s.clock, s.key, s.what, s.due);
+        const token = try t.take(s.clock, s.key, s.what);
         t.slots[token.slot].declared = s.declared;
     }
     t.next_order = resolved.next_order;
@@ -363,26 +399,22 @@ fn apply(t: *Tide, saved: Saved, resolved: Resolved) Error!Report {
     return report;
 }
 
-// A saved recurrence's calendar, by name, in this tide; null when it no longer fits.
-fn remap(t: *const Tide, what: @FieldType(Tide.Slot, "what"), names: []const []const u8, clock: Tide.ClockId) ?@FieldType(Tide.Slot, "what") {
-    if (what != .recurrence or what.recurrence.r.every != .units) return what;
-    var out = what;
-    const u = &out.recurrence.r.every.units;
-    const id = t.calendarNamed(names[u.calendar]) orelse return null;
-    const b = t.calendars[id.raw()];
-    if (!b.clock.eql(clock) or u.unit >= b.calendar.decl.units.len or u.n == 0) return null;
-    u.calendar = id.raw();
-    return out;
-}
-
-fn dueOf(t: *const Tide, what: @FieldType(Tide.Slot, "what")) ?u64 {
-    return switch (what) {
-        .instant => |at| at,
-        .recurrence => |rec| blk: {
-            if (rec.r.every == .ticks and rec.r.every.ticks == 0) break :blk null;
-            break :blk rec.r.occurrence(rec.next, t.calendarFor(rec.r));
-        },
-    };
+// A saved schedule with the calendar or the pattern it names, by name, in this tide, and its next occurrence worked out;
+// null when it no longer fits.
+fn remap(t: *const Tide, what: schedule.What, saved: Saved, patterns: *const ByName, clock: Tide.ClockId) ?schedule.What {
+    if (what == .instant) return what;
+    var course = what.recurrence;
+    switch (course.r.every) {
+        .ticks => {},
+        .units => |*u| u.calendar = (t.calendarNamed(saved.calendars[u.calendar]) orelse return null).raw(),
+        .pattern => |*i| i.* = @intCast(patterns.get(saved.patterns[i.*]) orelse return null), // safe: below max_patterns
+    }
+    if (!t.fits(clock, course.r)) return null;
+    const with = t.with(course.r);
+    if (!schedule.valid(course.r, with)) return null;
+    // a pattern's comes due when it was to, and goes on as the pattern is now
+    if (course.r.every != .pattern) course.next = course.r.numbered(course.next.k, with) orelse return null;
+    return .{ .recurrence = course };
 }
 
 const Reader = struct {

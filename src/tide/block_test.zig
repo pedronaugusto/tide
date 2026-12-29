@@ -40,6 +40,12 @@ fn plan(s: *shakedown.Source, a: std.mem.Allocator) !block.Plan {
         c.cycles = cycles;
     }
     p.calendars = cals;
+    const scheds = try a.dupe(block.Schedule, p.schedules);
+    for (scheds) |*sched| if (sched.every) |*every| if (every.* == .pattern) switch (every.pattern) {
+        .places => |*x| x.sets = try sets(a, x.sets),
+        .ticks => |*ticks| ticks.* = ticks.*[0..@min(ticks.len, block.max_sets)],
+    };
+    p.schedules = scheds;
     return p;
 }
 

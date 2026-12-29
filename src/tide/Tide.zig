@@ -15,6 +15,7 @@ const rate_ = @import("rate.zig");
 const calendar_ = @import("calendar.zig");
 const queue_ = @import("queue.zig");
 const schedule = @import("schedule.zig");
+const pattern_ = @import("pattern.zig");
 
 const Tide = @This();
 const Calendar = calendar_.Calendar;
@@ -26,6 +27,7 @@ pub const Recurrence = schedule.Recurrence;
 pub const max_clocks = 32;
 pub const max_calendars = 16;
 pub const max_derived = 256;
+pub const max_patterns = 1 << 16;
 /// The most schedules tide holds at once.
 pub const max_room = 1 << 20;
 /// The furthest a clock counts: a clock fact is a riverrun int.
@@ -41,9 +43,10 @@ pub const Error = error{
     TooManyClocks,
     TooManyCalendars,
     TooManyDerived,
+    TooManyPatterns,
     RoomTooLarge,
     EmptyName,
-    /// A clock's or a calendar's name of more than riverrun's `facts.max_name` bytes, which a snapshot keeps it by.
+    /// A clock's, a calendar's or a pattern's name of more than riverrun's `facts.max_name` bytes, which a snapshot keeps it by.
     NameTooLong,
     DuplicateName,
     UnknownClock,
@@ -52,8 +55,10 @@ pub const Error = error{
     BadRate,
     /// Facts named for a calendar's units or cycles it does not have.
     BadBinding,
-    /// A recurrence with no step, a unit its calendar lacks, or a calendar of another clock.
+    /// A recurrence with no step, a unit its calendar lacks, a calendar of another clock, or a pattern that never comes.
     BadRecurrence,
+    /// A pattern of a round or a place its calendar lacks, with nothing in it, or whose ticks are not in order.
+    BadPattern,
     /// A derived fact over a unit its calendar lacks, or a per of zero.
     BadDerived,
     /// Past `max_tick`.
@@ -86,6 +91,9 @@ pub const CalendarDecl = struct {
     binding: Binding = .{},
 };
 
+/// A pattern schedules may follow, by its name, which a snapshot keeps it by.
+pub const PatternDecl = struct { name: []const u8, pattern: pattern_.Pattern };
+
 /// What a derived fact is counted in: ticks, or a calendar's unit, counted by the units begun between.
 pub const Per = union(enum) {
     ticks: u64,
@@ -110,11 +118,13 @@ pub const Derived = struct {
 };
 
 /// What a tide is made of. It is read where it is, never copied: every name, list and binding here, down to a
-/// calendar's sizes and a unit's names, outlives the tide.
+/// calendar's sizes, a unit's names and a pattern's places, outlives the tide.
 pub const Options = struct {
     clocks: []const ClockDecl,
     calendars: []const CalendarDecl = &.{},
     derived: []const Derived = &.{},
+    /// What a recurrence may follow where one step does not say it: `Every.pattern`, by its place here.
+    patterns: []const PatternDecl = &.{},
     /// How many schedules may be held at once.
     room: u32 = 1024,
     /// Where the clocks', calendars' and derived facts are written; null writes none.
@@ -133,7 +143,7 @@ pub const Declared = struct {
     key: u64,
     clock: ClockId,
     /// As declared, a recurrence at its first occurrence.
-    what: @FieldType(Slot, "what"),
+    what: schedule.What,
 };
 
 /// What came due.
@@ -183,10 +193,7 @@ pub const Slot = struct {
     key: u64 = 0,
     clock: ClockId = .fromRaw(0),
     order: u64 = 0,
-    what: union(enum) {
-        instant: u64,
-        recurrence: struct { r: Recurrence, next: u64 },
-    } = .{ .instant = 0 },
+    what: schedule.What = .{ .instant = 0 },
     /// Which of the story's schedules it is, by its place in `declared`; null for one the game made.
     declared: ?u32 = null,
 };
@@ -198,6 +205,7 @@ calendars: []Bound,
 derived: []const Derived,
 /// What each derived fact was last written as.
 derived_last: []?i64,
+patterns: []const PatternDecl,
 slots: []Slot,
 /// Each slot's place in its clock's queue.
 places: []u32,
@@ -222,6 +230,7 @@ pub fn init(gpa: std.mem.Allocator, options: Options) Error!Tide {
         .calendars = &.{},
         .derived = options.derived,
         .derived_last = &.{},
+        .patterns = options.patterns,
         .slots = &.{},
         .places = &.{},
         .free = &.{},
@@ -238,6 +247,7 @@ pub fn init(gpa: std.mem.Allocator, options: Options) Error!Tide {
     t.derived_last = try gpa.alloc(?i64, options.derived.len);
     @memset(t.derived_last, null);
     try t.validateDerived();
+    try t.validatePatterns();
     t.slots = try gpa.alloc(Slot, options.room);
     @memset(t.slots, .{});
     t.places = try gpa.alloc(u32, options.room);
@@ -273,6 +283,7 @@ fn validate(o: Options) Error!void {
     if (o.clocks.len > max_clocks) return error.TooManyClocks;
     if (o.calendars.len > max_calendars) return error.TooManyCalendars;
     if (o.derived.len > max_derived) return error.TooManyDerived;
+    if (o.patterns.len > max_patterns) return error.TooManyPatterns;
     if (o.room > max_room) return error.RoomTooLarge;
     for (o.clocks, 0..) |c, i| {
         if (c.name.len == 0) return error.EmptyName;
@@ -307,6 +318,23 @@ fn validateDerived(t: *const Tide) Error!void {
             if (w.per == 0) return error.BadDerived;
         },
     };
+}
+
+fn validatePatterns(t: *const Tide) Error!void {
+    var names: std.StringHashMapUnmanaged(void) = .empty;
+    defer names.deinit(t.gpa);
+    for (t.patterns) |*p| {
+        if (p.name.len == 0) return error.EmptyName;
+        if (p.name.len > facts.max_name) return error.NameTooLong;
+        if ((try names.getOrPut(t.gpa, p.name)).found_existing) return error.DuplicateName;
+        if (p.pattern == .places and p.pattern.places.calendar >= t.calendars.len) return error.UnknownCalendar;
+        if (!pattern_.valid(p.pattern, t.calendarOf(p.pattern))) return error.BadPattern;
+    }
+}
+
+// The calendar a pattern's places are of, which the tide has; null for a list of ticks.
+fn calendarOf(t: *const Tide, p: pattern_.Pattern) ?*const Calendar {
+    return if (p == .places) &t.calendars[p.places.calendar].calendar else null;
 }
 
 fn clockOk(t: *const Tide, c: ClockId) Error!void {
@@ -372,7 +400,7 @@ pub fn pause(t: *Tide, clock: ClockId, paused: bool) Error!void {
 pub fn at(t: *Tide, clock: ClockId, tick: u64, key: u64) Error!Token {
     try t.clockOk(clock);
     if (tick > max_tick) return error.ClockOverflow;
-    return t.take(clock, key, .{ .instant = tick }, tick);
+    return t.take(clock, key, .{ .instant = tick });
 }
 
 /// `ticks` from now on `clock`.
@@ -381,38 +409,52 @@ pub fn after(t: *Tide, clock: ClockId, ticks: u64, key: u64) Error!Token {
     return t.at(clock, std.math.add(u64, t.now(clock), ticks) catch return error.ClockOverflow, key);
 }
 
-/// A recurrence on `clock`; one in a calendar's units must name a calendar of the same clock.
+/// A recurrence on `clock`; one in a calendar's units, or by a pattern of its places, is of a calendar of the same
+/// clock.
 pub fn every(t: *Tide, clock: ClockId, r: Recurrence, key: u64) Error!Token {
     try t.clockOk(clock);
-    const cal = try t.calendarOf(clock, r);
-    const first = schedule.firstDue(r, cal) catch return error.BadRecurrence;
-    return t.take(clock, key, .{ .recurrence = .{ .r = r, .next = 0 } }, first);
+    if (!t.fits(clock, r)) return error.BadRecurrence;
+    return t.take(clock, key, .{ .recurrence = schedule.begin(r, t.with(r)) catch return error.BadRecurrence });
 }
 
-fn calendarOf(t: *const Tide, clock: ClockId, r: Recurrence) Error!?*const Calendar {
-    if (r.every != .units) return null;
-    const id = r.every.units.calendar;
-    if (id >= t.calendars.len or !t.calendars[id].clock.eql(clock)) return error.BadRecurrence;
-    return t.calendarFor(r);
+/// Whether a recurrence on `clock` names a calendar or a pattern this tide has, of that clock.
+pub fn fits(t: *const Tide, clock: ClockId, r: Recurrence) bool {
+    const id = switch (r.every) {
+        .ticks => return true,
+        .units => |u| u.calendar,
+        .pattern => |i| if (i >= t.patterns.len) return false else switch (t.patterns[i].pattern) {
+            .places => |w| w.calendar,
+            .ticks => return true,
+        },
+    };
+    return id < t.calendars.len and t.calendars[id].clock.eql(clock);
 }
 
-/// The calendar a held recurrence counts in, null for one in ticks. Scheduling (`every`) and restoring check the
-/// calendar a recurrence names, and calendars live as long as tide, so a held recurrence's calendar is there.
-pub fn calendarFor(t: *const Tide, r: Recurrence) ?*const Calendar {
-    if (r.every != .units) return null;
-    aegis.assert.invariant(r.every.units.calendar < t.calendars.len, "a held recurrence names one of tide's calendars: checked when scheduled or restored");
-    return &t.calendars[r.every.units.calendar].calendar;
+/// What a held recurrence is worked out with. Scheduling (`every`) and restoring check what a recurrence names (`fits`),
+/// and calendars and patterns live as long as tide, so they are there.
+pub fn with(t: *const Tide, r: Recurrence) schedule.With {
+    switch (r.every) {
+        .ticks => return .{},
+        .units => |u| {
+            aegis.assert.invariant(u.calendar < t.calendars.len, "a held recurrence names one of tide's calendars: checked when scheduled or restored");
+            return .{ .calendar = &t.calendars[u.calendar].calendar };
+        },
+        .pattern => |i| {
+            aegis.assert.invariant(i < t.patterns.len, "a held recurrence names one of tide's patterns: checked when scheduled or restored");
+            return .{ .calendar = t.calendarOf(t.patterns[i].pattern), .pattern = &t.patterns[i].pattern };
+        },
+    }
 }
 
-/// Takes a free slot for a schedule due at `due`, in the order `next_order` gives.
-pub fn take(t: *Tide, clock: ClockId, key: u64, what: @FieldType(Slot, "what"), due: u64) Error!Token {
+/// Takes a free slot for a schedule, in the order `next_order` gives.
+pub fn take(t: *Tide, clock: ClockId, key: u64, what: schedule.What) Error!Token {
     if (t.free_len == 0) return error.NoRoom;
     t.free_len -= 1;
     const slot = t.free[t.free_len];
     const s = &t.slots[slot];
     s.* = .{ .live = true, .generation = s.generation +% 1, .key = key, .clock = clock, .order = t.next_order, .what = what };
     t.next_order += 1;
-    t.clocks[clock.raw()].queue.push(t.places, .{ .at = due, .order = s.order, .slot = slot });
+    t.clocks[clock.raw()].queue.push(t.places, .{ .at = what.due(), .order = s.order, .slot = slot });
     return .{ .slot = slot, .generation = s.generation };
 }
 
@@ -501,15 +543,20 @@ fn pop(t: *Tide, clock: ClockId, target: u64) Due {
             t.release(e.slot);
             return due;
         },
-        .recurrence => |*rec| {
-            const cal = t.calendarFor(rec.r);
-            const count = if (rec.r.policy == .once) @max(1, rec.r.upTo(rec.next, target, cal)) else 1;
-            rec.next += count;
-            const done = if (rec.r.times) |n| rec.next >= n else false;
-            const following = if (done) null else rec.r.occurrence(rec.next, cal);
-            if (following) |f| q.push(t.places, .{ .at = f, .order = e.order, .slot = e.slot }) else t.release(e.slot);
+        .recurrence => |*course| {
+            const reckoned = t.with(course.r);
+            const passed: Recurrence.Passed = if (course.r.policy == .once)
+                course.r.upTo(course.next, target, course.left(), reckoned)
+            else
+                .{ .count = 1, .next = course.r.after(course.next, reckoned) };
+            course.made += passed.count;
             var d = due;
-            d.count = count;
+            d.count = passed.count;
+            const following = if (course.left() == 0) null else passed.next;
+            if (following) |f| {
+                course.next = f;
+                q.push(t.places, .{ .at = f.at, .order = e.order, .slot = e.slot });
+            } else t.release(e.slot);
             return d;
         },
     }

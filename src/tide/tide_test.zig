@@ -460,6 +460,67 @@ test "a restore matches clocks by name and reports what no longer fits" {
     try expect.equal(@as(u64, 3), got.due[0].key);
 }
 
+/// The second Tuesday of every month, and its last evening.
+const club: Tide.PatternDecl = .{ .name = "club", .pattern = .{ .places = .{ .calendar = 0, .of = .{ .unit = 2 }, .sets = &.{
+    &.{ .{ .what = .{ .cycle = 0 }, .value = 1 }, .{ .what = .{ .nth = .{ .cycle = 0, .of = 2 } }, .value = 2 } },
+    &.{ .{ .what = .{ .place = 1 }, .value = 30 }, .{ .what = .{ .place = 0 }, .value = 3 } },
+} } } };
+
+test "a pattern comes due as it falls, stands for what a jump passed, and is saved where it was" {
+    const letters: Tide.PatternDecl = .{ .name = "letters", .pattern = .{ .ticks = &.{ 5, 40, 41 } } };
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{persona}, .patterns = &.{ letters, club } });
+    defer t.deinit();
+    _ = try t.every(clock, .{ .first = 0, .every = .{ .pattern = 1 }, .times = 6 }, 1);
+    _ = try t.every(clock, .{ .first = 0, .every = .{ .pattern = 0 }, .policy = .once }, 2);
+    var buf: [8]Tide.Due = undefined;
+    // January's second Tuesday is day 8, its last evening day 30's
+    const january = try t.advance(clock, 31 * 4, &buf);
+    try expect.equal(@as(usize, 3), january.due.len);
+    for (january.due, [_]u64{ 5, 32, 30 * 4 + 3 }, [_]u64{ 3, 1, 1 }) |d, at, count| {
+        try expect.equal(at, d.at);
+        try expect.equal(count, d.count);
+    }
+    const saved = try snapshot.write(&t, gpa);
+    defer gpa.free(saved);
+    // a tide whose patterns stand in another order has them by name
+    var since = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{persona}, .patterns = &.{club} });
+    defer since.deinit();
+    try expect.equal(snapshot.Report{}, try snapshot.restore(&since, saved));
+    for ([_]*Tide{ &t, &since }) |x| {
+        // February's Tuesday is day 43 and its end day 58, March's 71 and 89; six times, and no more
+        const rest = try x.advance(clock, 200 * 4, &buf);
+        try expect.equal(@as(usize, 4), rest.due.len);
+        for (rest.due, [_]u64{ 43 * 4, 58 * 4 + 3, 71 * 4, 89 * 4 + 3 }) |d, at| try expect.equal(at, d.at);
+    }
+    // and one that has it no more drops what followed it
+    var without = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .calendars = &.{persona} });
+    defer without.deinit();
+    try expect.equal(snapshot.Report{ .dropped_schedules = 1 }, try snapshot.restore(&without, saved));
+}
+
+test "a pattern that cannot be followed is refused as the tide is made, one that never comes as it is scheduled" {
+    const clocks: []const Tide.ClockDecl = &.{ .{ .name = "world" }, .{ .name = "sea" } };
+    var none = club;
+    none.pattern = .{ .ticks = &.{} };
+    var elsewhere = club;
+    elsewhere.pattern.places.calendar = 1;
+    var still = club;
+    still.pattern.places.n = 0;
+    try expect.failure(error.BadPattern, Tide.init(gpa, .{ .clocks = clocks, .calendars = &.{persona}, .patterns = &.{none} }));
+    try expect.failure(error.BadPattern, Tide.init(gpa, .{ .clocks = clocks, .calendars = &.{persona}, .patterns = &.{still} }));
+    try expect.failure(error.UnknownCalendar, Tide.init(gpa, .{ .clocks = clocks, .calendars = &.{persona}, .patterns = &.{elsewhere} }));
+    try expect.failure(error.DuplicateName, Tide.init(gpa, .{ .clocks = clocks, .calendars = &.{persona}, .patterns = &.{ club, club } }));
+    const sixth: Tide.PatternDecl = .{ .name = "sixth", .pattern = .{ .places = .{ .calendar = 0, .of = .{ .unit = 2 }, .sets = &.{&.{
+        .{ .what = .{ .cycle = 0 }, .value = 1 }, .{ .what = .{ .nth = .{ .cycle = 0, .of = 2 } }, .value = 6 },
+    }} } } };
+    var t = try Tide.init(gpa, .{ .clocks = clocks, .calendars = &.{persona}, .patterns = &.{ club, sixth } });
+    defer t.deinit();
+    try expect.failure(error.BadRecurrence, t.every(clock, .{ .first = 0, .every = .{ .pattern = 1 } }, 1));
+    try expect.failure(error.BadRecurrence, t.every(clock, .{ .first = 0, .every = .{ .pattern = 2 } }, 1));
+    // its calendar reads another clock
+    try expect.failure(error.BadRecurrence, t.every(.fromRaw(1), .{ .first = 0, .every = .{ .pattern = 0 } }, 1));
+}
+
 test "every bound is a named error, and a refused snapshot changes nothing" {
     var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }}, .room = 2 });
     defer t.deinit();
@@ -519,7 +580,7 @@ test "a tide refused at any step, or out of memory, frees what it had made" {
     try std.testing.checkAllAllocationFailures(gpa, struct {
         fn made(a: std.mem.Allocator) !void {
             const tides: Tide.CalendarDecl = .{ .clock = .fromRaw(1), .decl = .{ .name = "tides", .units = &.{.{ .name = "turn", .size = .{ .cycle = &.{ 6, 7 } } }} } };
-            var t = try Tide.init(a, .{ .clocks = &.{ .{ .name = "world" }, .{ .name = "sea" } }, .calendars = &.{ persona, tides }, .room = 4 });
+            var t = try Tide.init(a, .{ .clocks = &.{ .{ .name = "world" }, .{ .name = "sea" } }, .calendars = &.{ persona, tides }, .patterns = &.{club}, .room = 4 });
             t.deinit();
         }
     }.made, .{});

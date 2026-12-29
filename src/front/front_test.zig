@@ -204,6 +204,133 @@ test "what a week leaves out is refused where it is written, unless its places a
     }
 }
 
+/// A year of real months that begins on a Monday, and a meeting with these tags.
+fn civil(tags: []const u8) ![]u8 {
+    return std.mem.concat(gpa, u8, &.{
+        \\facts:
+        \\  turn: int   (clock)
+        \\== civil (calendar)
+        \\  [clock turn]
+        \\= slot
+        \\  [size 1] [place slot] [names morning, noon, afternoon, evening]
+        \\= day
+        \\  [size 4] [place date] [count day]
+        \\= month
+        \\  [size 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] [place month] [names january, february, march, april, may, june, july, august, september, october, november, december]
+        \\= year
+        \\  [size 12]
+        \\= week
+        \\  [cycle day] [place weekday] [names monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+        \\== meeting
+        \\  
+        ,
+        tags,
+        "\n-> end\n",
+    });
+}
+
+// When the meeting of `civil(tags)` first comes due, as many times as `want` has, and no more where it has fewer than
+// four.
+fn expectDue(tags: []const u8, want: []const u64) !void {
+    const text = try civil(tags);
+    defer gpa.free(text);
+    var b = try build(text);
+    defer b.deinit();
+    for (b.diags.list.items) |d| if (d.severity == .err) std.debug.print("{s}: {d}:{d}: {s}\n", .{ tags, b.at(d).line, b.at(d).col, d.message });
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var t = try tide.fromStory(gpa, &s, null, .{});
+    defer t.deinit();
+    var due: [4]tide.Due = undefined;
+    // ten years, or until there are four
+    const got = (try t.advance(t.clockNamed("turn").?, 3650 * 4, &due)).due;
+    var ats: [4]u64 = undefined;
+    for (got, ats[0..got.len]) |d, *at| at.* = d.at;
+    try expect.equalSlices(u64, want, ats[0..got.len]);
+}
+
+test "a schedule comes at several places in each round, and at the nth of a week's days in a month" {
+    // a day is four ticks; February begins on day 31, March on 59, April on 90, May on 120
+    try expectDue("[every week] [at tuesday noon, friday]", &.{ 1 * 4 + 1, 4 * 4, 8 * 4 + 1, 11 * 4 });
+    try expectDue("[every day] [at evening, morning]", &.{ 0, 3, 4, 7 });
+    try expectDue("[every month] [at second tuesday evening]", &.{ 8 * 4 + 3, 43 * 4 + 3, 71 * 4 + 3, 99 * 4 + 3 });
+    try expectDue("[every month] [at last friday]", &.{ 25 * 4, 53 * 4, 88 * 4, 116 * 4 });
+    // in the month it names: the thirteenth, the twelfth, the eleventh and the tenth of May, a day earlier each year
+    try expectDue("[every year] [at second sunday may]", &.{ 132 * 4, 496 * 4, 860 * 4, 1224 * 4 });
+    // the first Monday of each, not the same date again
+    try expectDue("[every month] [at monday]", &.{ 0, 35 * 4, 63 * 4, 91 * 4 });
+    // a list of days, two of them one
+    try expectDue("[at day 9 evening, day 3, date 3]", &.{ 3 * 4, 9 * 4 + 3 });
+    // from day 4 on, a Friday
+    try expectDue("[every week] [at day 4 wednesday, monday]", &.{ 7 * 4, 9 * 4, 14 * 4, 16 * 4 });
+    // every other month from January, the thirty-first where there is one
+    try expectDue("[every month] [interval 2] [at date 30 noon, first monday]", &.{ 0, 30 * 4 + 1, 63 * 4, 89 * 4 + 1 });
+    try expectDue("[every day] [at day 3 noon] [times 3]", &.{ 13, 17, 21 });
+    try expectDue("[every week] [at tuesday, friday] [times 3]", &.{ 1 * 4, 4 * 4, 8 * 4 });
+}
+
+test "a time of several is refused where it is written, and a schedule that never comes at its scene" {
+    const cases = .{
+        .{ "[at second tuesday]", 16, 7, "`second tuesday` of what? Name a longer unit's place beside it, or come `every` one" },
+        .{ "[every week] [at second tuesday]", 16, 20, "`second tuesday` of what? Name a longer unit's place beside it, or come `every` one" },
+        .{ "[every month] [at second]", 16, 21, "`second` counts the place after it, and there is none" },
+        .{ "[every month] [at second noon]", 16, 21, "`second` counts a cycle's places, as `second sunday` does: `noon` is not one" },
+        .{ "[every week] [at tuesday, fryday]", 16, 29, "`fryday` is not a place or a count of `civil`" },
+        .{ "[every week] [at tuesday, day 3]", 16, 29, "of several times the first alone says when they begin: `day 3` does too" },
+        .{ "[at tuesday, date 40]", 16, 16, "the calendar has no such time" },
+        .{ "[every month] [at first monday date 8]", 15, 4, "this schedule never comes due: the calendar has no such time" },
+        .{ "[every week] [interval 0] [at tuesday, friday]", 15, 4, "a schedule's step moves time: give `interval` at least 1" },
+    };
+    inline for (cases) |c| {
+        const text = try civil(c[0]);
+        defer gpa.free(text);
+        var b = try build(text);
+        defer b.deinit();
+        try b.only(c[1], c[2], c[3]);
+    }
+}
+
+test "a week with a feast day in it comes every week by its days, not every so many" {
+    const text = try replaced(harptos, "[at outside]", "[every week] [at tue]");
+    defer gpa.free(text);
+    var b = try build(text);
+    defer b.deinit();
+    try expect.equal(@as(usize, 0), b.diags.errors());
+    const s: runtime.story.Story = try .init(b.compiled.?.graph, .{});
+    var t = try tide.fromStory(gpa, &s, null, .{});
+    defer t.deinit();
+    var due: [3]tide.Due = undefined;
+    // mon tue wed, a feast, thu mon tue, a feast, wed thu mon, a feast, tue
+    const got = try t.advance(t.clockNamed("turn").?, 13, &due);
+    try expect.equal(@as(usize, 3), got.due.len);
+    for (got.due, [_]u64{ 1, 6, 12 }) |d, at| try expect.equal(at, d.at);
+}
+
+test "a scene that comes otherwise in the story built since is taken as it is declared now" {
+    const old = try civil("[every week] [at tuesday, friday]");
+    defer gpa.free(old);
+    const new = try civil("[every day] [at noon]");
+    defer gpa.free(new);
+    var b1 = try build(old);
+    defer b1.deinit();
+    const s1: runtime.story.Story = try .init(b1.compiled.?.graph, .{});
+    var t1 = try tide.fromStory(gpa, &s1, null, .{});
+    defer t1.deinit();
+    var due: [2]tide.Due = undefined;
+    _ = try t1.advance(t1.clockNamed("turn").?, 10, &due);
+    const saved = try tide.snapshot.write(&t1, gpa);
+    defer gpa.free(saved);
+    var b2 = try build(new);
+    defer b2.deinit();
+    const s2: runtime.story.Story = try .init(b2.compiled.?.graph, .{});
+    var t2 = try tide.fromStory(gpa, &s2, null, .{});
+    defer t2.deinit();
+    try expect.equal(tide.snapshot.Report{ .dropped_schedules = 1, .missing_schedules = 1 }, try tide.snapshot.restore(&t2, saved));
+    const got = try t2.advance(t2.clockNamed("turn").?, 4, &due);
+    try expect.equal(@as(usize, 1), got.due.len);
+    try expect.equal(@as(u64, 13), got.due[0].at);
+}
+
 test "a cycle stands above or below the unit it goes round, and the calendar is the same" {
     const week = "= week\n  [cycle day] [place weekday] [names monday, tuesday, wednesday, thursday, friday, saturday, sunday]\n";
     const without = try replaced(school, week, "");
@@ -680,14 +807,15 @@ test "any text through riverrun's reader, checker and compiler with tide registe
         }
 
         const pieces = [_][]const u8{
-            "facts (time):",               "  turn:  int   (clock)",  "  mood: one of calm, cross",                     "== school (calendar)",
-            "  [clock turn] [scope time]", "= slot",                  "  [size 1] [place slot] [names morning, noon]",  "= day",
-            "  [size 4] [count day]",      "= week",                  "  [cycle day] [place weekday] [names mon, tue]", "= days_left",
-            "  [until day 34] [per day]",  "== ramen",                "  [every week] [at tue noon] [times 2]",         "{ weekday = tue and slot + 1 > 0 } Go.",
-            "-> end",                      "cast:",                   "  ryuji  \"Ryuji\"",                             "RYUJI: yo. {days_left - 1} days.",
-            "  [every day] [at noon]",     "  [length 7] [offset 3]", "  [until day 1 + 2]",                            "[mood = cross]",
-            "",                            "= term",                  "  [cycle week] [count term]",                    "  [phone]",
-            "  [outside noon]",            "  [at outside]",          "{ weekday = outside } Go.",                      "  [outside slot morning, day 2]",
+            "facts (time):",               "  turn:  int   (clock)",        "  mood: one of calm, cross",                     "== school (calendar)",
+            "  [clock turn] [scope time]", "= slot",                        "  [size 1] [place slot] [names morning, noon]",  "= day",
+            "  [size 4] [count day]",      "= week",                        "  [cycle day] [place weekday] [names mon, tue]", "= days_left",
+            "  [until day 34] [per day]",  "== ramen",                      "  [every week] [at tue noon] [times 2]",         "{ weekday = tue and slot + 1 > 0 } Go.",
+            "-> end",                      "cast:",                         "  ryuji  \"Ryuji\"",                             "RYUJI: yo. {days_left - 1} days.",
+            "  [every day] [at noon]",     "  [length 7] [offset 3]",       "  [until day 1 + 2]",                            "[mood = cross]",
+            "",                            "= term",                        "  [cycle week] [count term]",                    "  [phone]",
+            "  [at last mon, tue noon]",   "  [every term] [at first tue]", "  [at day 2, day 9]",                            "",
+            "  [outside noon]",            "  [at outside]",                "{ weekday = outside } Go.",                      "  [outside slot morning, day 2]",
         };
 
         // One change to `text`: a byte replaced, cut or added, a row cut, doubled or moved, or the end cut off.

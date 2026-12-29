@@ -16,7 +16,8 @@
 //!
 //! An instant is words: a count (`day 34`) and places, each a place fact
 //! and its value (`weekday sunday`) or a place's name alone where no other
-//! place of the calendar takes it (`sunday evening`).
+//! place of the calendar takes it (`sunday evening`); and which of a
+//! cycle's places in a longer unit, `second tuesday`, `last friday`.
 
 const std = @import("std");
 const expect = @import("shakedown").expect;
@@ -114,25 +115,43 @@ pub const Instant = struct {
     /// The unit counted, and its count, the instant is at or after: `day 34`.
     count: ?struct { unit: u8, n: u64 } = null,
     /// The places that must hold, as `Calendar.next` takes them.
-    wants: [tide.calendar.max_units + tide.calendar.max_cycles]Want = undefined,
+    wants: [tide.calendar.max_units + tide.calendar.max_cycles + 1]Want = undefined,
     len: usize = 0,
 
     pub fn places(i: *const Instant) []const Want {
         return i.wants[0..i.len];
+    }
+
+    /// One place more; there is room for each unit's, each cycle's and one that counts a cycle's.
+    pub fn add(i: *Instant, w: Want) void {
+        i.wants[i.len] = w;
+        i.len += 1;
     }
 };
 
 /// What an instant's words are against a calendar: the instant, or what does not fit, for a writer.
 pub const Read = union(enum) { instant: Instant, problem: []const u8 };
 
-/// An instant's words, each tag value split at its spaces, read against the calendar section `s`.
-pub fn instant(a: std.mem.Allocator, s: *const ast.Section, values: []const []const u8) error{OutOfMemory}!Read {
+/// Which of a cycle's places in a longer unit a word means: `second tuesday`, `last friday`.
+const ordinals = [_]struct { []const u8, u64, bool }{
+    .{ "first", 1, false }, .{ "second", 2, false }, .{ "third", 3, false }, .{ "fourth", 4, false }, .{ "fifth", 5, false }, .{ "last", 1, true },
+};
+
+/// What a schedule's `every` names, where it has one.
+pub fn everyOf(tags: []const ast.Tag) ?[]const u8 {
+    return if (tagOf(tags, "every")) |t| only(t) else null;
+}
+
+/// An instant's words, one tag value split at its spaces, read against the calendar section `s`. `round` is the unit or
+/// the cycle the schedule comes `every` of, which `second tuesday` is counted in where the words name no unit of its own.
+pub fn instant(a: std.mem.Allocator, s: *const ast.Section, value: []const u8, round: ?[]const u8) error{OutOfMemory}!Read {
     var words: std.ArrayList([]const u8) = .empty;
-    for (values) |v| {
-        var it = std.mem.tokenizeScalar(u8, v, ' ');
-        while (it.next()) |w| try words.append(a, w);
-    }
+    var it = std.mem.tokenizeScalar(u8, value, ' ');
+    while (it.next()) |w| try words.append(a, w);
     var out: Instant = .{};
+    var ordinal: ?struct { word: []const u8, n: u64, last: bool } = null;
+    // the cycle's place it counts, once that is read
+    var counts: ?struct { cycle: u8, word: []const u8 } = null;
     var i: usize = 0;
     while (i < words.items.len) : (i += 1) {
         const w = words.items[i];
@@ -144,6 +163,13 @@ pub fn instant(a: std.mem.Allocator, s: *const ast.Section, values: []const []co
             i += 1;
             continue;
         }
+        // a place called so is that place
+        if (ordinal == null and placed(s, w) == null and !isPlace(s, w)) {
+            for (ordinals) |o| if (std.mem.eql(u8, o[0], w)) {
+                ordinal = .{ .word = w, .n = o[1], .last = o[2] };
+            };
+            if (ordinal != null) continue;
+        }
         const want = if (placed(s, w)) |at| blk: {
             i += 1;
             break :blk try valueOf(a, s, at, w, next orelse "");
@@ -151,20 +177,46 @@ pub fn instant(a: std.mem.Allocator, s: *const ast.Section, values: []const []co
         switch (want) {
             .problem => |p| return .{ .problem = p },
             .want => |found| {
-                const fact = only(tagOf(partOf(s, found.what).tags, "place").?);
-                for (out.places()) |had| if (std.meta.eql(had.what, found.what)) return problem(a, "`{s}` is given twice", .{fact});
-                out.wants[out.len] = found;
-                out.len += 1;
+                const part = partOf(s, found.what);
+                for (out.places()) |had| if (std.meta.eql(had.what, found.what)) return problem(a, "`{s}` is given twice", .{only(tagOf(part.tags, "place").?)});
+                out.add(found);
+                const o = ordinal orelse continue;
+                if (counts != null) continue;
+                if (found.what != .cycle or found.value == lengthOf(part)) return problem(a, "`{s}` counts a cycle's places, as `{s} sunday` does: `{s}` is not one", .{ o.word, o.word, w });
+                counts = .{ .cycle = found.what.cycle, .word = words.items[i] };
             },
         }
     }
+    const o = ordinal orelse return .{ .instant = out };
+    const of = counts orelse return problem(a, "`{s}` counts the place after it, and there is none", .{o.word});
+    const within = unitOf(s, of.cycle, out.places(), round) orelse return problem(a, "`{s} {s}` of what? Name a longer unit's place beside it, or come `every` one", .{ o.word, of.word });
+    out.add(.{ .what = .{ .nth = .{ .cycle = of.cycle, .of = within, .last = o.last } }, .value = o.n });
     return .{ .instant = out };
+}
+
+// The unit a cycle's places are counted in: the finest longer than the cycle's own that the words name a place of, else
+// the one the schedule comes every of.
+fn unitOf(s: *const ast.Section, cycle: u8, wants: []const Want, round: ?[]const u8) ?u8 {
+    const over = numbered(s, .unit, only(tagOf(nth(s, .cycle, cycle).?.tags, "cycle").?)) orelse return null;
+    var found: ?u8 = null;
+    for (wants) |w| if (w.what == .place and w.what.place > over) {
+        found = @min(found orelse w.what.place, w.what.place);
+    };
+    if (found) |u| return u;
+    const u = numbered(s, .unit, round orelse return null) orelse return null;
+    return if (u > over) u else null;
+}
+
+// Whether any place of the calendar is called `w`.
+fn isPlace(s: *const ast.Section, w: []const u8) bool {
+    for (s.subsections) |*p| if (placeOfPart(s, p) != null and placeNamed(p, w) != null) return true;
+    return false;
 }
 
 /// One value of a cycle's `outside`, read: a time by the places of the cycle's unit, `over`, or coarser ones, and by
 /// nothing else.
 pub fn outside(a: std.mem.Allocator, s: *const ast.Section, over: u8, value: []const u8) error{OutOfMemory}!Read {
-    const read = try instant(a, s, &.{value});
+    const read = try instant(a, s, value, null);
     if (read == .problem) return read;
     var fits = read.instant.count == null and read.instant.len > 0;
     for (read.instant.places()) |w| fits = fits and w.what == .place and w.what.place >= over;
@@ -206,6 +258,7 @@ pub fn partOf(s: *const ast.Section, at: Place) *const ast.Subsection {
     return switch (at) {
         .place => |u| nth(s, .unit, u).?,
         .cycle => |j| nth(s, .cycle, j).?,
+        .nth => |n| nth(s, .cycle, n.cycle).?,
     };
 }
 
@@ -302,8 +355,7 @@ fn mentions(s: *const ast.Section, values: []const []const u8) bool {
     for (values) |v| {
         var it = std.mem.tokenizeScalar(u8, v, ' ');
         while (it.next()) |w| {
-            if (counted(s, w) != null or placed(s, w) != null) return true;
-            for (s.subsections) |*p| if (placeOfPart(s, p) != null and placeNamed(p, w) != null) return true;
+            if (counted(s, w) != null or placed(s, w) != null or isPlace(s, w)) return true;
         }
     }
     return false;
@@ -324,12 +376,12 @@ test "an instant's words: counts, places by fact and by name" {
         .{ .span = .none, .name = .{ .text = "day", .span = .none }, .when = null, .tags = &day, .body = &.{} },
     };
     const s: ast.Section = .{ .span = .none, .name = .{ .text = "school", .span = .none }, .kind = .scene, .tags = &.{}, .body = &.{}, .subsections = &parts };
-    const read = try instant(a, &s, &.{"day 3 evening"});
+    const read = try instant(a, &s, "day 3 evening", null);
     try expect.equal(@as(u64, 3), read.instant.count.?.n);
     try expect.equal(@as(u64, 1), read.instant.places()[0].value);
-    try expect.equal(@as(u64, 0), (try instant(a, &s, &.{ "slot morning", "day 1" })).instant.places()[0].value);
-    try std.testing.expectEqualStrings("`slot` is one of morning, evening: `noon` is not one", (try instant(a, &s, &.{"slot noon"})).problem);
-    try std.testing.expectEqualStrings("`dawn` is not a place or a count of `school`", (try instant(a, &s, &.{"dawn"})).problem);
-    try std.testing.expectEqualStrings("`day` takes its count: `day 34`", (try instant(a, &s, &.{"day"})).problem);
-    try std.testing.expectEqualStrings("`slot` is given twice", (try instant(a, &s, &.{"evening slot evening"})).problem);
+    try expect.equal(@as(u64, 0), (try instant(a, &s, "slot morning day 1", null)).instant.places()[0].value);
+    try std.testing.expectEqualStrings("`slot` is one of morning, evening: `noon` is not one", (try instant(a, &s, "slot noon", null)).problem);
+    try std.testing.expectEqualStrings("`dawn` is not a place or a count of `school`", (try instant(a, &s, "dawn", null)).problem);
+    try std.testing.expectEqualStrings("`day` takes its count: `day 34`", (try instant(a, &s, "day", null)).problem);
+    try std.testing.expectEqualStrings("`slot` is given twice", (try instant(a, &s, "evening slot evening", null)).problem);
 }

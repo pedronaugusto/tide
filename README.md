@@ -8,8 +8,9 @@ tide keeps a game's time: its clocks, its calendars and what is scheduled, as ri
   a moon, with feast days a week does not count; several on one clock. Their counts and places are written as facts only
   when they change.
 - Derived facts: time until or since a tick, and the drift between two clocks, in ticks or a calendar's units.
-- Instants and recurrences on a heap per clock, due in a fixed order; a jump's missed occurrences come due each or
-  once, by the schedule's policy; nothing allocates after setup.
+- Instants and recurrences on a heap per clock, due in a fixed order: every so many ticks or units, at several places
+  in each week, the second Tuesday or the last Friday of a month, a list of days. A jump's missed occurrences come due
+  each or once, by the schedule's policy; nothing allocates after setup.
 - Snapshots that restore a moment exactly, an earlier one included, matched by name.
 - Calendars and schedules written in a story's `.river` files, registered with a story's build as one package,
   `tide.package`: the `calendar` kind of section, which declares the facts it keeps, and the schedule tags, judged

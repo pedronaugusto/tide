@@ -247,7 +247,8 @@ const Reader = struct {
             return .{ .drift = .{ .a = c.out.clock, .b = b, .per = per } };
         }
         const until = tagOf(tags, "until");
-        const at = try r.instant(ci, until orelse tagOf(tags, "since").?) orelse return null;
+        const named = until orelse tagOf(tags, "since").?;
+        const at = try r.tickOf(ci, try r.wordsOf(ci, only(named), null) orelse return null, named.key.span) orelse return null;
         const per = r.perOf(ci, tags) orelse return r.judged(What);
         if (until != null) return .{ .until = .{ .clock = c.out.clock, .at = at, .per = per } };
         return .{ .since = .{ .clock = c.out.clock, .at = at, .per = per } };
@@ -261,32 +262,37 @@ const Reader = struct {
         return .{ .unit = .{ .calendar = ci, .unit = u } };
     }
 
-    // The tick tag `t`'s words name on calendar `ci`: the first at or after its count's start where every place it
-    // names holds, and tick 0 where the clock starts inside that time. It is found in the calendar's own ticks, for
-    // the day a clock starts in begins before the clock does.
-    fn instant(r: *Reader, ci: u8, t: *const ast.Tag) error{OutOfMemory}!?u64 {
+    // What value `v` of a tag says, read against calendar `ci`; `round` is what the schedule comes every of. Null where
+    // its judge refused it.
+    fn wordsOf(r: *Reader, ci: u8, v: []const u8, round: ?[]const u8) error{OutOfMemory}!?written.Instant {
+        return switch (try written.instant(r.a, r.checked.sections[r.cals.items[ci].section.raw()].node, v, round)) {
+            .instant => |i| i,
+            .problem => r.judged(written.Instant),
+        };
+    }
+
+    // The tick `words` name on calendar `ci`: the first at or after its count's start where every place it names holds,
+    // and tick 0 where the clock starts inside that time. It is found in the calendar's own ticks, for the day a clock
+    // starts in begins before the clock does. `span` is where the words are.
+    fn tickOf(r: *Reader, ci: u8, words: written.Instant, span: Span) error{OutOfMemory}!?u64 {
         const c = r.cals.items[ci];
         const cal = &(c.calendar orelse return null);
-        const words = switch (try written.instant(r.a, r.checked.sections[c.section.raw()].node, t.values)) {
-            .instant => |i| i,
-            .problem => return r.judged(u64),
-        };
         const start = cal.decl.start;
         var own = cal.*;
         own.decl.start = 0;
         const from = if (words.count) |count| own.tickOf(count.unit, count.n) orelse {
-            try r.problem(t.key.span, "{s} {d} is past what a clock counts", .{ c.out.units[count.unit].name, count.n });
+            try r.problem(span, "{s} {d} is past what a clock counts", .{ c.out.units[count.unit].name, count.n });
             return null;
         } else start;
         const at = if (words.len == 0) from else own.next(from, words.places()) catch {
-            try r.problem(t.key.span, "the calendar has no such time", .{});
+            try r.problem(span, "the calendar has no such time", .{});
             return null;
         };
         if (at >= start) return at - start;
         // only a count reaches back before the start; what is named holds all through one of the finest unit named
         const unit = finest(cal, words) orelse words.count.?.unit;
         if (own.moment(at).counts[unit] == own.moment(start).counts[unit]) return 0;
-        try r.problem(t.key.span, "this time is before the clock starts", .{});
+        try r.problem(span, "this time is before the clock starts", .{});
         return null;
     }
 
@@ -301,34 +307,96 @@ const Reader = struct {
         if (r.schedules.items.len == block.max_schedules) return r.problem(span, "a story declares at most {d} schedules", .{block.max_schedules});
         const ci = try r.calendarFor(tags, span) orelse return;
         var s: block.Schedule = .{ .section = 0, .clock = r.cals.items[ci].out.clock, .first = 0 };
-        if (at) |t| s.first = try r.instant(ci, t) orelse return;
-        if (every) |t| s.every = try r.everyOf(ci, tags, t, span) orelse return;
+        const times: []const []const u8 = if (at) |t| t.values else &.{};
+        if (times.len > block.max_sets) return r.problem(at.?.key.span, "a schedule has at most {d} times", .{block.max_sets});
+        const words = try r.a.alloc(written.Instant, times.len);
+        for (words, times) |*w, v| w.* = try r.wordsOf(ci, v, written.everyOf(tags)) orelse return;
+        const come = (if (every != null) try r.recurring(ci, tags, at, words, span) else try r.listed(ci, at.?, words)) orelse return;
+        s.first = come.first;
+        s.every = come.every;
         if (tagOf(tags, "times")) |t| s.times = number(only(t)) orelse return; // its judge said so
         if (tagOf(tags, "policy")) |t| s.policy = if (std.mem.eql(u8, only(t), "once")) .once else .each;
         if (s.every) |e| {
             const cal = if (r.cals.items[ci].calendar) |*c| c else return; // a calendar that does not hold together said why
-            _ = tide.schedule.firstDue(.{ .first = s.first, .every = e, .times = s.times, .policy = s.policy }, cal) catch |err| return r.problem(span, "{s}", .{switch (err) {
+            const rule: tide.schedule.Every = switch (e) {
+                .ticks => |n| .{ .ticks = n },
+                .units => |u| .{ .units = .{ .calendar = u.calendar, .unit = u.unit, .n = u.n } },
+                .pattern => .{ .pattern = 0 },
+            };
+            const with: tide.schedule.With = .{ .calendar = cal, .pattern = if (e == .pattern) &e.pattern else null };
+            _ = tide.schedule.begin(.{ .first = s.first, .every = rule, .times = s.times, .policy = s.policy }, with) catch |err| return r.problem(span, "{s}", .{switch (err) {
                 error.NoStep => "a schedule's step moves time: give `interval` at least 1",
                 error.NoTimes => "`times 0` never comes due: give at least 1, or leave `times` out for ever",
                 error.PastTheClock => past_the_clock,
+                error.NeverComes => "this schedule never comes due: the calendar has no such time",
             }});
         } else if (s.first > tide.schedule.max_tick) return r.problem(span, past_the_clock, .{});
         try r.schedules.append(r.a, s);
         try r.targets.append(r.a, target);
     }
 
-    fn everyOf(r: *Reader, ci: u8, tags: []const ast.Tag, t: *const ast.Tag, span: Span) error{OutOfMemory}!?tide.schedule.Every {
-        const c = r.cals.items[ci].out;
-        const interval = if (tagOf(tags, "interval")) |i| (number(only(i)) orelse return r.judged(tide.schedule.Every)) else 1;
-        if (unitNamed(c.units, only(t))) |u| return .{ .units = .{ .calendar = ci, .unit = u, .n = interval } };
-        for (c.cycles) |y| if (std.mem.eql(u8, y.name, only(t))) {
-            const n = std.math.mul(u64, y.length, interval) catch {
+    // When a schedule first comes, and how again.
+    const Comes = struct { first: u64, every: ?block.Every };
+
+    // One without `every`: once, or at each time of a list.
+    fn listed(r: *Reader, ci: u8, at: *const ast.Tag, words: []const written.Instant) error{OutOfMemory}!?Comes {
+        const ticks = try r.a.alloc(u64, words.len);
+        for (ticks, words, 0..) |*tick, w, i| tick.* = try r.tickOf(ci, w, if (words.len == 1) at.key.span else at.at(i)) orelse return null;
+        if (ticks.len == 1) return .{ .first = ticks[0], .every = null };
+        std.mem.sortUnstable(u64, ticks, {}, std.sort.asc(u64));
+        // two of its times may be one tick
+        var n: usize = 1;
+        for (ticks[1..]) |tick| if (tick != ticks[n - 1]) {
+            ticks[n] = tick;
+            n += 1;
+        };
+        return .{ .first = ticks[0], .every = .{ .pattern = .{ .ticks = ticks[0..n] } } };
+    }
+
+    // One that comes `every` unit or cycle, `interval` of them apart, at the places `at` gives.
+    //
+    // A place finer than what it comes every of is in each: `every week` at `sunday evening`. A coarser one, or a count,
+    // says from when: `every day` at `day 3 noon`. One time of plain places is a step from its first; several times, or
+    // a week's day in every month, is a pattern.
+    fn recurring(r: *Reader, ci: u8, tags: []const ast.Tag, at: ?*const ast.Tag, words: []const written.Instant, span: Span) error{OutOfMemory}!?Comes {
+        const c = r.cals.items[ci];
+        const cal = if (c.calendar) |*built| built else return null; // a calendar that does not hold together said why
+        const interval = if (tagOf(tags, "interval")) |i| (number(only(i)) orelse return r.judged(Comes)) else 1;
+        const round = roundNamed(c.out, written.everyOf(tags).?) orelse return null; // its judge said so
+        const said = if (at) |t| t.key.span else span;
+        const one: written.Instant = if (words.len > 0) words[0] else .{};
+        if (words.len <= 1 and isStep(cal, round, one)) {
+            const unit: u8 = if (round == .cycle) cal.decl.cycles[round.cycle].unit else round.unit;
+            const length: u64 = if (round == .cycle) cal.decl.cycles[round.cycle].length else 1;
+            const n = std.math.mul(u64, length, interval) catch {
                 try r.problem(span, "this schedule's step is past what a clock counts", .{});
                 return null;
             };
-            return .{ .units = .{ .calendar = ci, .unit = y.unit, .n = n } };
+            const first = try r.tickOf(ci, one, said) orelse return null;
+            return .{ .first = first, .every = .{ .units = .{ .calendar = ci, .unit = unit, .n = n } } };
+        }
+        var from: written.Instant = .{ .count = one.count };
+        const sets = try r.a.alloc([]const tide.calendar.Want, @max(words.len, 1));
+        for (sets, 0..) |*set, i| {
+            const w = if (i < words.len) words[i] else one;
+            var within: std.ArrayList(tide.calendar.Want) = .empty;
+            var begins = w.count != null;
+            for (w.places()) |want| if (isWithin(cal, round, want)) try within.append(r.a, want) else {
+                begins = true;
+                if (i == 0) from.add(want);
+            };
+            if (i > 0 and begins) {
+                try r.problem(at.?.at(i), "of several times the first alone says when they begin: `{s}` does too", .{at.?.values[i]});
+                return null;
+            }
+            set.* = within.items;
+        }
+        const first = try r.tickOf(ci, from, said) orelse return null;
+        // a time that names no place in what it comes every of has the places of the first
+        for (sets) |*set| if (set.len == 0) {
+            set.* = try placesAt(r.a, cal, round, cal.moment(first));
         };
-        return null;
+        return .{ .first = first, .every = .{ .pattern = .{ .places = .{ .calendar = ci, .of = round, .n = interval, .sets = sets } } } };
     }
 
     // The calendar a schedule means, by its place among those read; what leaves it none or several is said here.
@@ -360,6 +428,50 @@ fn perTicks(c: Cal, tags: []const ast.Tag) ?u64 {
     return ticks;
 }
 
+// What a schedule comes `every` of: a unit or a cycle.
+fn roundNamed(c: block.Cal, name: []const u8) ?tide.calendar.Round {
+    if (unitNamed(c.units, name)) |u| return .{ .unit = u };
+    for (c.cycles, 0..) |y, j| if (std.mem.eql(u8, y.name, name)) return .{ .cycle = @intCast(j) }; // safe: at most max_cycles
+    return null;
+}
+
+// Whether a place says where in each round it is, and not from which round on: that of a finer unit than the round's, or
+// of the cycle that goes round.
+fn isWithin(cal: *const Calendar, round: tide.calendar.Round, w: tide.calendar.Want) bool {
+    const level = switch (round) {
+        .unit => |u| u,
+        .cycle => |j| cal.decl.cycles[j].unit,
+    };
+    return switch (w.what) {
+        .place => |u| u < level,
+        .cycle => |j| (round == .cycle and round.cycle == j) or cal.decl.cycles[j].unit < level,
+        .nth => |n| round == .unit and n.of <= level,
+    };
+}
+
+// Whether a schedule at one time is a step: the same places in every round, a round of a number of units.
+fn isStep(cal: *const Calendar, round: tide.calendar.Round, words: written.Instant) bool {
+    if (round == .cycle and cal.decl.cycles[round.cycle].outside.len > 0) return false;
+    for (words.places()) |w| if (isWithin(cal, round, w)) switch (w.what) {
+        .place => {},
+        .cycle => |j| if (round != .cycle or round.cycle != j) return false,
+        .nth => return false,
+    };
+    return true;
+}
+
+// The places moment `m` has in the round it is in.
+fn placesAt(a: std.mem.Allocator, cal: *const Calendar, round: tide.calendar.Round, m: tide.calendar.Moment) error{OutOfMemory}![]const tide.calendar.Want {
+    var out: std.ArrayList(tide.calendar.Want) = .empty;
+    const level = switch (round) {
+        .unit => |u| u,
+        .cycle => |j| cal.decl.cycles[j].unit,
+    };
+    if (round == .cycle) try out.append(a, .{ .what = .{ .cycle = round.cycle }, .value = m.cycles[round.cycle] });
+    for (0..level) |u| try out.append(a, .{ .what = .{ .place = @intCast(u) }, .value = m.places[u] }); // safe: below max_units
+    return out.items;
+}
+
 // The finest unit whose place, or a cycle of which, an instant names; null where it names a count alone.
 fn finest(cal: *const Calendar, words: written.Instant) ?u8 {
     var unit: ?u8 = null;
@@ -367,6 +479,7 @@ fn finest(cal: *const Calendar, words: written.Instant) ?u8 {
         const of = switch (w.what) {
             .place => |u| u,
             .cycle => |j| cal.decl.cycles[j].unit,
+            .nth => |n| cal.decl.cycles[n.cycle].unit,
         };
         unit = @min(unit orelse of, of);
     }

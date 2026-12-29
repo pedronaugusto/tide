@@ -101,9 +101,19 @@ pub const Moment = struct {
 /// A condition on a moment: a unit's place in the next, or a cycle's place, is `value`. A cycle's length is a place of
 /// it where it leaves units out: any of those.
 pub const Want = struct {
-    what: union(enum) { place: u8, cycle: u8 },
+    what: union(enum) {
+        place: u8,
+        cycle: u8,
+        /// Beside a place of cycle `cycle`: it is the `value`-th of those in the unit `of`, a coarser one than the
+        /// cycle goes round, from 1; counted from the unit's end where `last` is, 1 the last. The second Tuesday of a
+        /// month, the last Friday of a year.
+        nth: struct { cycle: u8, of: u8, last: bool = false },
+    },
     value: u64,
 };
+
+/// What a schedule comes round with: a unit, or a cycle from its first place to its last.
+pub const Round = union(enum) { unit: u8, cycle: u8 };
 
 /// A clock's ticks read as days, months and whatever else a game counts in: units
 /// of the sizes `decl` gives them, and cycles beside them, as a week is.
@@ -212,7 +222,79 @@ pub const Calendar = struct {
                 const ahead = (w.value + cy.length - (count +| cy.offset) % cy.length) % cy.length;
                 return c.startOf(cy.unit, o.counted(std.math.add(u64, count, ahead) catch return null) orelse return null);
             },
+            .nth => |n| {
+                if (!c.has(w)) return null;
+                const cy = c.decl.cycles[n.cycle];
+                const o = c.outside[n.cycle];
+                const up = m.counts[n.of];
+                const following = std.math.add(u64, up, 1) catch return null;
+                const first, _ = o.before(c.down(n.of, up, cy.unit) orelse return null);
+                const end, _ = o.before(c.down(n.of, following, cy.unit) orelse return null);
+                // a cycle's length of the units it counts has each of its places once, so the nth of any is in the
+                // nth of those
+                const near = (w.value - 1) *| cy.length;
+                const far = near +| cy.length;
+                const from = if (n.last) @max(first, end -| far) else first +| near;
+                const to = if (n.last) end -| near else @min(end, first +| far);
+                const now, const counts = o.before(m.counts[cy.unit]);
+                if (now >= from and now < to and counts) return 0;
+                const sought = @max(now, from);
+                if (sought >= to) return c.startOf(n.of, following);
+                return c.startOf(cy.unit, o.counted(sought) orelse return null);
+            },
         }
+    }
+
+    /// Whether the calendar has the unit or the cycle a want names, whatever the place.
+    pub fn has(c: *const Calendar, w: Want) bool {
+        return switch (w.what) {
+            .place => |u| u < c.decl.units.len,
+            .cycle => |j| j < c.decl.cycles.len,
+            .nth => |n| n.cycle < c.decl.cycles.len and n.of < c.decl.units.len and n.of > c.decl.cycles[n.cycle].unit and w.value > 0,
+        };
+    }
+
+    /// Which round of `of` the calendar's own tick `tick` falls in, from 0: a unit's count, or how often a cycle went
+    /// round. What a cycle leaves out goes with what it counts next.
+    pub fn roundOf(c: *const Calendar, of: Round, tick: u64) u64 {
+        const m = c.momentOf(tick);
+        switch (of) {
+            .unit => |u| return m.counts[u],
+            .cycle => |j| {
+                const cy = c.decl.cycles[j];
+                const count, _ = c.outside[j].before(m.counts[cy.unit]);
+                return (count +| cy.offset) / cy.length;
+            },
+        }
+    }
+
+    /// The calendar's own tick at which the `round`-th of `of` begins, 0 for a cycle's first, which begins with the
+    /// calendar; null past a u64.
+    pub fn roundBegins(c: *const Calendar, of: Round, round: u64) ?u64 {
+        switch (of) {
+            .unit => |u| return c.startOf(u, round),
+            .cycle => |j| {
+                const cy = c.decl.cycles[j];
+                const count = (std.math.mul(u64, round, cy.length) catch return null) -| cy.offset;
+                if (count == 0) return 0;
+                // the unit after the last one the round before counts
+                const last = c.outside[j].counted(count - 1) orelse return null;
+                return c.startOf(cy.unit, std.math.add(u64, last, 1) catch return null);
+            },
+        }
+    }
+
+    /// The calendar's own tick in unit `level`'s `count`-th that has these places, `rest` ticks into its first unit; a
+    /// place past a shorter unit's end is that unit's last. Null past a u64.
+    pub fn placed(c: *const Calendar, level: usize, count: u64, places: [max_units]u64, rest: u64) ?u64 {
+        var at = count;
+        var i = level;
+        while (i > 0) : (i -= 1) {
+            const first = c.before(i, at) orelse return null;
+            at = std.math.add(u64, first, @min(places[i - 1], c.sizeOf(i, at) - 1)) catch return null;
+        }
+        const first = c.before(0, at) orelse return null;
+        return std.math.add(u64, first, @min(rest, c.sizeOf(0, at) - 1)) catch null;
     }
 
     fn soonestPlace(c: *const Calendar, m: Moment, u: u8, value: u64, steps: *u64) ?u64 {
@@ -241,12 +323,18 @@ pub const Calendar = struct {
     pub fn repeats(c: *const Calendar, wants: []const Want) ?u64 {
         var rounds = c.nest() orelse return null;
         const top = c.decl.units.len - 1;
-        for (wants) |w| if (w.what == .cycle and w.what.cycle < c.decl.cycles.len) {
-            const cy = c.decl.cycles[w.what.cycle];
+        for (wants) |w| {
+            const j = switch (w.what) {
+                .place => continue,
+                .cycle => |j| j,
+                .nth => |n| n.cycle,
+            };
+            if (j >= c.decl.cycles.len) continue;
+            const cy = c.decl.cycles[j];
             const units = c.down(top, rounds, cy.unit) orelse return null;
-            const count, _ = c.outside[w.what.cycle].before(units);
+            const count, _ = c.outside[j].before(units);
             rounds = std.math.mul(u64, rounds, cy.length / std.math.gcd(@as(u64, cy.length), count % cy.length)) catch return null;
-        };
+        }
         return c.startOf(top, rounds);
     }
 
@@ -659,10 +747,7 @@ test "a time is the first of the days counted one by one where its places hold, 
                     const m = c.moment(at - c.decl.start);
                     try expect.equal(if (out) length else week % length, m.cycles[0]);
                     var holds = true;
-                    for (wants) |w| holds = holds and w.value == switch (w.what) {
-                        .place => |u| if (u == 0) day else month % year,
-                        .cycle => if (out) length else week % length,
-                    };
+                    for (wants) |w| holds = holds and w.value == if (w.what == .cycle) (if (out) length else week % length) else if (w.what.place == 0) day else month % year;
                     if (holds and found == null) found = at - c.decl.start;
                 }
                 if (!out) week += 1;

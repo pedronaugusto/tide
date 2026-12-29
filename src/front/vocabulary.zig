@@ -58,8 +58,8 @@ const calendar_schema: Schema = .{
         // what a cycle does not count, each a time by its places: feast days outside the week
         .{ .name = "outside", .on = part, .value = .{ .judge = judge.outside }, .count = .many },
         // a time fact the calendar keeps, named by the part: until or since an instant, or one clock's drift
-        .{ .name = "until", .on = part, .value = .{ .judge = judge.instant }, .count = .many },
-        .{ .name = "since", .on = part, .value = .{ .judge = judge.instant }, .count = .many },
+        .{ .name = "until", .on = part, .value = .{ .judge = judge.instant } },
+        .{ .name = "since", .on = part, .value = .{ .judge = judge.instant } },
         .{ .name = "drift", .on = part, .value = .{ .judge = judge.clock } },
         .{ .name = "per", .on = part, .value = .{ .judge = judge.per } },
     },
@@ -68,8 +68,8 @@ const calendar_schema: Schema = .{
 /// The kind of section tide registers, which declares the facts its calendar keeps.
 pub const kind: riverrun.check.Kind = .{ .name = "calendar", .schema = &calendar_schema, .declare = declare.declare };
 
-/// A schedule's tags, on any section or part: one time (`at`) or a recurrence (`every`, from `at` where it is
-/// given), how many times, what a jump does with the times it passes, and the calendar where a story has several.
+/// A schedule's tags, on any section or part: its times (`at`) or a recurrence (`every`, at the places `at` gives),
+/// how many times, what a jump does with the times it passes, and the calendar where a story has several.
 /// A section scheduled so comes due into a running flow, as an interruption: `<-` goes back to where the flow was.
 pub const keys = [_]Key{
     .{ .name = "at", .on = anywhere, .value = .{ .judge = judge.at }, .count = .many, .interrupts = true },

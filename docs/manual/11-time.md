@@ -192,9 +192,15 @@ Tags under a section's heading put it on the calendar, and the game tells it whe
 
 - `[at …]`: a time, in the calendar's own facts: a count and places, `[at day 4 morning]`, `[at saturday morning]`,
   the first tick where all of them hold. A place is its name alone where no other place has that name, and else its
-  fact and its name, `weekday saturday`. The fair comes due once.
-- `[every …]`: again and again, every unit or cycle of the calendar, `[every day]`, `[every week]`, from the first
-  time `[at …]` names. `[interval N]` makes it every N of them, and `[times N]` stops it after N.
+  fact and its name, `weekday saturday`. The fair comes due once. A comma puts another time beside it,
+  `[at day 4 morning, day 6 morning]`.
+- `[every …]`: again and again, every unit or cycle of the calendar, `[every day]`, `[every week]`, at the place or the
+  places `[at …]` names in each: `[every week] [at tuesday morning, friday evening]`. A count, or a place longer than
+  what it comes every of, says from when: `[every day] [at day 3 evening]`. `[interval N]` makes it every N of them, and
+  `[times N]` stops it after N.
+- `second tuesday`, `last friday`, any of `first` to `fifth` and `last` before a day of the week, in a calendar with
+  months: `[every month] [at second tuesday evening]`, or in the month it names, `[every year] [at last friday may]`.
+  A month with no fifth Friday is passed by.
 - `[policy …]`: what a move of the clock that passes several of its times does: with `each` it comes due for each,
   the first first, and with `once` it comes due once for them all, saying how many it stands for. `each` is the
   default.

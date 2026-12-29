@@ -7,6 +7,9 @@ pub const Tide = @import("tide/Tide.zig");
 pub const Rate = @import("tide/rate.zig").Rate;
 pub const calendar = @import("tide/calendar.zig");
 pub const Calendar = calendar.Calendar;
+/// What a recurrence comes with where one step does not say it: several places in a week, a month's second Tuesday.
+pub const pattern = @import("tide/pattern.zig");
+pub const Pattern = pattern.Pattern;
 pub const schedule = @import("tide/schedule.zig");
 pub const Recurrence = schedule.Recurrence;
 pub const Policy = schedule.Policy;
@@ -32,6 +35,7 @@ test {
     _ = @import("tide/rate.zig");
     _ = calendar;
     _ = @import("tide/queue.zig");
+    _ = pattern;
     _ = schedule;
     _ = snapshot;
     _ = block;
