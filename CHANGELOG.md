@@ -4,6 +4,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Breaking
 
 - A save's time is written in a new form, version 3 (`snapshot.version`): `snapshot.restore` refuses one that 0.2.3
@@ -57,6 +59,7 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
   day, where it was that day's last tick, and the first of March is that in a leap year too.
 - A schedule of the story's that a save cannot be matched to in its new form comes due as the story declares it now,
   where it was dropped.
+- Pins aegis 0.7.0 and riverrun 0.3.0.
 
 ## [0.2.3] - 2026-12-27
 

@@ -31,8 +31,8 @@ whose chapter on it is tide's: [docs/manual/11-time.md](docs/manual/11-time.md).
 Requires Zig 0.17.1. tide stands on riverrun, each at this release:
 
 ```sh
-zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.3"
-zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.2.3"
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.0"
+zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.3.0"
 ```
 
 The runtime is the `tide` module, on aegis and riverrun. A story's build that writes calendars and schedules in its

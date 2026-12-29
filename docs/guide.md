@@ -9,8 +9,8 @@ every evening. `zig build run` there plays it. What a writer does with time is
 tide stands on riverrun, each at this release:
 
 ```text
-zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.2.3"
-zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.2.3"
+zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.0"
+zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.3.0"
 ```
 
 The story stands on riverrun too, and it must be the same one: two different ones are refused when the game is built.
