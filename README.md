@@ -39,7 +39,7 @@ Without [bay](https://github.com/pedronaugusto/bay):
 
 ```sh
 zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.1"
-zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.3.0"
+zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.3.1"
 ```
 
 The runtime is the `tide` module, on aegis and riverrun. A story's build that writes calendars and schedules in its

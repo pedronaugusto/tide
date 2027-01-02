@@ -1,6 +1,6 @@
 .{
     .name = .tide,
-    .version = "0.3.0",
+    .version = "0.3.1",
     .minimum_zig_version = "0.17.1",
     .fingerprint = 0xbe56230c24372cf6,
     .paths = .{ "build.zig", "build.zig.zon", "src", "docs/manual/stories", "docs/manual/mistakes", "README.md", "LICENSE", "CHANGELOG.md" },

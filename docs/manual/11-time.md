@@ -16,7 +16,7 @@ Without [bay](https://github.com/pedronaugusto/bay):
 
 ```text
 zig fetch --save "git+https://github.com/pedronaugusto/riverrun#v0.3.1"
-zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.3.0"
+zig fetch --save "git+https://github.com/pedronaugusto/tide#v0.3.1"
 ```
 
 In the game's vocabulary, among its packages:
