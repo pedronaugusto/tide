@@ -34,7 +34,7 @@
 
 const std = @import("std");
 const riverrun = @import("riverrun");
-const facts = riverrun.facts;
+const facts = @import("riverrun").facts;
 const Reader = riverrun.saved.Reader;
 const Writer = riverrun.saved.Writer;
 const Tide = @import("Tide.zig");

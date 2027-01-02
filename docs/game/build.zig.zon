@@ -6,8 +6,8 @@
     .paths = .{ "build.zig", "build.zig.zon", "src", "story" },
     .dependencies = .{
         .riverrun = .{
-            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.3.0#9a2dd16e2048cad47187606e31d5616ef870afcd",
-            .hash = "riverrun-0.3.0-6jhPc99kHwB2P3GzLpqr8GO_V1VHCiUpXdZDHQUGY64a",
+            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.3.1#4c7282a0ab22a8f5ac385e1c98f9bbb38a09c592",
+            .hash = "riverrun-0.3.1-6jhPc3acHwDJ42t8CKDCShf1Gq2jiVTrUoKUcr5SKysS",
         },
         .tide = .{ .path = "../.." },
     },

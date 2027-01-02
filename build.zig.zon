@@ -10,20 +10,20 @@
             .hash = "aegis-0.7.0-rsxoui1IEgApoDllnN_VPRdbMe7LYm2hLSEkaT7HtLno",
         },
         .riverrun = .{
-            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.3.0#9a2dd16e2048cad47187606e31d5616ef870afcd",
-            .hash = "riverrun-0.3.0-6jhPc99kHwB2P3GzLpqr8GO_V1VHCiUpXdZDHQUGY64a",
+            .url = "git+https://github.com/pedronaugusto/riverrun?ref=v0.3.1#4c7282a0ab22a8f5ac385e1c98f9bbb38a09c592",
+            .hash = "riverrun-0.3.1-6jhPc3acHwDJ42t8CKDCShf1Gq2jiVTrUoKUcr5SKysS",
         },
     },
     .dev_dependencies = .{
         .shakedown = .{
-            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.11.0#d05613a8c09b7247e22fd6b85ea745d596ff228c",
-            .hash = "shakedown-0.11.0-BR8U4-rzJwDEJvOC3zgB6VopjUc96zF5qt0oCDVq_Jh7",
+            .url = "git+https://github.com/pedronaugusto/shakedown?ref=v0.11.2#21f675ef427a42f4f8a1961afebc635cc287f200",
+            .hash = "shakedown-0.11.2-BR8U4255KQBIMW40ha94QPJgEEpcxR_Ry2GtkN6imOfp",
         },
     },
     .tools = .{
         .preflight = .{
-            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.28.0#6ef048d5c2f5d3f937fe89c0f96263605af78f65",
-            .hash = "preflight-0.28.0-LX1ZwnHYSwBgs451HqRB_6d2sg_12VjDCaTaHfd7G8Lf",
+            .url = "git+https://github.com/pedronaugusto/preflight?ref=v0.29.0#a6ad9bdcf238241566299a30899a04a6f658af6c",
+            .hash = "preflight-0.29.0-LX1ZwgfPTgABSX_uFSJH1WlEbDAbLwmFjhe2DIwdNbBp",
         },
     },
 }

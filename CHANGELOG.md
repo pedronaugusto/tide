@@ -6,11 +6,8 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 ### Changed
 
-- Developed on preflight 0.28.0.
-
-### Changed
-
 - Pins riverrun 0.3.1.
+- Developed on preflight 0.29.0.
 
 ### Fixed
 
