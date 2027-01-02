@@ -88,3 +88,46 @@ test "any bytes read to a plan or Malformed, and a block reads whole or not at a
         }
     }.one, .{ .cases = 3000, .seed = 0xb10d });
 }
+
+/// A plan with a record of every kind.
+const every_record: block.Plan = .{
+    .clocks = &.{ 3, 9 },
+    .calendars = &.{.{ .section = 7, .clock = 1, .start = 2, .units = &.{
+        .{ .name = "slot", .size = .{ .fixed = 4 }, .place = 4 },
+        .{ .name = "month", .size = .{ .cycle = &.{ 31, 28 } }, .count = 5 },
+    }, .cycles = &.{.{ .name = "week", .unit = 1, .length = 7, .offset = 3, .place = 6, .outside = &.{ &.{ .{ .what = .{ .place = 0 }, .value = 5 }, .{ .what = .{ .cycle = 1 }, .value = 2 } }, &.{} } }} }},
+    .derived = &.{
+        .{ .fact = 8, .what = .{ .until = .{ .clock = 0, .at = 136, .per = .{ .unit = .{ .calendar = 0, .unit = 1 } } } } },
+        .{ .fact = 10, .what = .{ .since = .{ .clock = 1, .at = 12, .per = .{ .ticks = 4 } } } },
+        .{ .fact = 11, .what = .{ .drift = .{ .a = 0, .b = 1, .per = 4 } } },
+    },
+    .schedules = &.{
+        .{ .section = 2, .clock = 0, .first = 27 },
+        .{ .section = 3, .clock = 0, .first = 1, .every = .{ .ticks = 6 }, .until = 300 },
+        .{ .section = 4, .clock = 1, .first = 2, .every = .{ .units = .{ .calendar = 0, .unit = 1, .n = 7 } }, .times = 5, .policy = .once },
+        .{ .section = 5, .clock = 1, .first = 3, .every = .{ .pattern = .{ .places = .{ .calendar = 0, .of = .{ .unit = 1 }, .n = 2, .sets = &.{&.{.{ .what = .{ .nth = .{ .cycle = 0, .of = 2, .last = true } }, .value = 6 }}} } } } },
+        .{ .section = 6, .clock = 1, .first = 4, .every = .{ .pattern = .{ .places = .{ .calendar = 0, .of = .{ .cycle = 0 }, .sets = &.{} } } } },
+        .{ .section = 7, .clock = 1, .first = 5, .every = .{ .pattern = .{ .ticks = &.{ 8, 20 } } } },
+    },
+};
+
+test "a block is written as 0.3.0 wrote it, and what 0.3.0 wrote is read" {
+    const written = @embedFile("testdata/block-0.3.0.bin");
+    const bytes = try block.write(testing.allocator, every_record);
+    defer testing.allocator.free(bytes);
+    try expect.equalSlices(u8, written, bytes);
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    try expect.equalDeep(every_record, try block.read(arena.allocator(), written));
+}
+
+test "a count the bytes could not hold is refused before memory is reserved for it" {
+    var none: testing.FailingAllocator = .init(testing.allocator, .{ .fail_index = 0 });
+    // the clocks, the calendars, the derived facts and the schedules, each as many as a block holds
+    for ([_][]const u8{
+        "\x20",
+        "\x00" ++ "\x10",
+        "\x00" ++ "\x00" ++ "\x00\x01",
+        "\x00" ++ "\x00" ++ "\x00\x00" ++ "\x00\x00\x01\x00",
+    }) |bytes| try expect.failure(error.Malformed, block.read(none.allocator(), bytes));
+}

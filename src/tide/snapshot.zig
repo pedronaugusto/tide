@@ -33,10 +33,14 @@
 //! next_order at most max_order. Little-endian throughout.
 
 const std = @import("std");
-const facts = @import("riverrun").facts;
+const riverrun = @import("riverrun");
+const facts = riverrun.facts;
+const Reader = riverrun.saved.Reader;
+const Writer = riverrun.saved.Writer;
 const Tide = @import("Tide.zig");
 const schedule = @import("schedule.zig");
 const queue = @import("queue.zig");
+const expect = @import("shakedown").expect;
 
 pub const magic = "TIDESNAP";
 pub const version: u16 = 3;
@@ -80,76 +84,73 @@ pub fn write(t: *const Tide, gpa: std.mem.Allocator) error{OutOfMemory}![]u8 {
     }.before);
     var out: std.Io.Writer.Allocating = .init(gpa);
     errdefer out.deinit();
-    writeAll(t, &out.writer, live.items) catch return error.OutOfMemory;
+    writeTide(t, .{ .out = &out.writer }, live.items) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+    };
     return out.toOwnedSlice();
 }
 
-fn writeAll(t: *const Tide, w: *std.Io.Writer, live: []const u32) std.Io.Writer.Error!void {
-    try w.writeAll(magic);
-    try w.writeInt(u16, version, .little);
-    try w.writeInt(u16, @intCast(t.clocks.len), .little); // safe: max_clocks
+fn writeTide(t: *const Tide, w: Writer, live: []const u32) std.Io.Writer.Error!void {
+    try w.bytes(magic);
+    try w.int(u16, version);
+    try w.count(u16, t.clocks.len);
     for (t.clocks) |c| {
-        try name(w, c.name);
-        try w.writeInt(u64, c.now, .little);
-        try w.writeInt(u32, c.meter.rate.ticks, .little);
-        try w.writeInt(u32, c.meter.rate.per, .little);
-        try w.writeInt(u64, c.meter.carry, .little);
-        try w.writeByte(@intFromBool(c.meter.paused));
+        try w.text(u16, c.name);
+        try w.int(u64, c.now);
+        try w.int(u32, c.meter.rate.ticks);
+        try w.int(u32, c.meter.rate.per);
+        try w.int(u64, c.meter.carry);
+        try w.int(u8, @intFromBool(c.meter.paused));
     }
-    try w.writeInt(u16, @intCast(t.calendars.len), .little); // safe: max_calendars
-    for (t.calendars) |b| try name(w, b.calendar.decl.name);
-    try w.writeInt(u32, @intCast(t.patterns.len), .little); // safe: max_patterns
-    for (t.patterns) |p| try name(w, p.name);
-    try w.writeInt(u32, @intCast(t.declared.len), .little); // safe: at most the block's max_schedules
-    for (t.declared) |d| try name(w, d.name);
-    try w.writeInt(u64, t.next_order, .little);
-    try w.writeInt(u32, @intCast(live.len), .little); // safe: room is at most max_room
-    for (live) |i| try slot(w, t.slots[i]);
+    try w.count(u16, t.calendars.len);
+    for (t.calendars) |b| try w.text(u16, b.calendar.decl.name);
+    try w.count(u32, t.patterns.len);
+    for (t.patterns) |p| try w.text(u16, p.name);
+    try w.count(u32, t.declared.len);
+    for (t.declared) |d| try w.text(u16, d.name);
+    try w.int(u64, t.next_order);
+    try w.count(u32, live.len);
+    for (live) |i| try writeSlot(w, t.slots[i]);
 }
 
-fn name(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
-    try w.writeInt(u16, @intCast(s.len), .little); // safe: at most facts.max_name, held by Tide.init and by the story's reader
-    try w.writeAll(s);
-}
-
-fn slot(w: *std.Io.Writer, s: Tide.Slot) std.Io.Writer.Error!void {
-    try w.writeInt(u16, s.clock.raw(), .little);
-    try w.writeByte(@intFromBool(s.paused));
-    try w.writeByte(@intFromBool(s.declared != null));
-    try w.writeInt(u64, s.declared orelse s.key, .little);
-    try w.writeInt(u64, s.order, .little);
+fn writeSlot(w: Writer, s: Tide.Slot) std.Io.Writer.Error!void {
+    try w.int(u16, s.clock.raw());
+    try w.int(u8, @intFromBool(s.paused));
+    try w.int(u8, @intFromBool(s.declared != null));
+    try w.int(u64, s.declared orelse s.key);
+    try w.int(u64, s.order);
     switch (s.what) {
         .instant => |at| {
-            try w.writeByte(0);
-            try w.writeInt(u64, at, .little);
+            try w.int(u8, 0);
+            try w.int(u64, at);
         },
         .recurrence => |rec| {
-            try w.writeByte(1);
-            try w.writeInt(u64, rec.r.first, .little);
+            try w.int(u8, 1);
+            try w.int(u64, rec.r.first);
             switch (rec.r.every) {
                 .ticks => |p| {
-                    try w.writeByte(0);
-                    try w.writeInt(u64, p, .little);
+                    try w.int(u8, 0);
+                    try w.int(u64, p);
                 },
                 .units => |u| {
-                    try w.writeByte(1);
-                    try w.writeInt(u16, u.calendar, .little);
-                    try w.writeByte(u.unit);
-                    try w.writeInt(u64, u.n, .little);
+                    try w.int(u8, 1);
+                    try w.int(u16, u.calendar);
+                    try w.int(u8, u.unit);
+                    try w.int(u64, u.n);
                 },
                 .pattern => |i| {
-                    try w.writeByte(2);
-                    try w.writeInt(u16, i, .little);
-                    try w.writeInt(u64, rec.next.at, .little);
+                    try w.int(u8, 2);
+                    try w.int(u16, i);
+                    try w.int(u64, rec.next.at);
                 },
             }
             for ([_]?u64{ rec.r.times, rec.r.until }) |end| {
-                try w.writeByte(@intFromBool(end != null));
-                try w.writeInt(u64, end orelse 0, .little);
+                try w.int(u8, @intFromBool(end != null));
+                try w.int(u64, end orelse 0);
             }
-            try w.writeByte(@backingInt(rec.r.policy));
-            try w.writeInt(u64, rec.next.k, .little);
-            try w.writeInt(u64, rec.made, .little);
+            try w.int(u8, @backingInt(rec.r.policy));
+            try w.int(u64, rec.next.k);
+            try w.int(u64, rec.made);
         },
     }
 }
@@ -184,28 +185,34 @@ const Saved = struct {
 /// fact the store refuses is told in the report.
 pub fn restore(t: *Tide, bytes: []const u8) Error!Report {
     var r: Reader = .{ .bytes = bytes };
-    var saved = try read(t, &r);
+    var saved = read(t, &r) catch |err| switch (err) {
+        error.TooShort, error.TooMany => return error.BadSnapshot,
+        else => |e| return e,
+    };
     defer saved.deinit(t.gpa);
-    if (r.at != bytes.len) return error.BadSnapshot;
+    if (r.left() != 0) return error.BadSnapshot;
     var resolved = try resolve(t, saved);
     defer resolved.slots.deinit(t.gpa);
     if (resolved.slots.items.len > t.slots.len) return error.NoRoom;
     return apply(t, saved, resolved);
 }
 
-// The fewest bytes a name and a slot take, so a count no bytes could hold is refused before anything is made for it.
+const ReadError = Error || Reader.Error;
+
+// The fewest bytes a name, a clock and a slot take, so a count no bytes could hold is refused before anything is made
+// for it.
 const name_bytes = 2;
+const clock_bytes = 27;
 const slot_bytes = 29;
 
-fn read(t: *const Tide, r: *Reader) Error!Saved {
+fn read(t: *const Tide, r: *Reader) ReadError!Saved {
     if (!std.mem.eql(u8, try r.take(magic.len), magic)) return error.BadSnapshot;
     if (try r.int(u16) != version) return error.BadSnapshot;
-    const n_clocks = try r.int(u16);
-    if (n_clocks > Tide.max_clocks) return error.BadSnapshot;
+    const n_clocks = try r.count(u16, Tide.max_clocks, clock_bytes);
     const clocks = try t.gpa.alloc(SavedClock, n_clocks);
     errdefer t.gpa.free(clocks);
     for (clocks) |*c| {
-        c.name = try r.name();
+        c.name = try r.text(u16, std.math.maxInt(u16));
         c.now = try r.int(u64);
         const ticks = try r.int(u32);
         const per = try r.int(u32);
@@ -214,20 +221,19 @@ fn read(t: *const Tide, r: *Reader) Error!Saved {
         if (c.now > Tide.max_tick or per == 0 or carry >= per or paused > 1) return error.BadSnapshot;
         c.meter = .{ .rate = .{ .ticks = ticks, .per = per }, .carry = carry, .paused = paused == 1 };
     }
-    const n_calendars = try r.int(u16);
-    if (n_calendars > Tide.max_calendars) return error.BadSnapshot;
+    const n_calendars = try r.count(u16, Tide.max_calendars, name_bytes);
     const calendars = try t.gpa.alloc([]const u8, n_calendars);
     errdefer t.gpa.free(calendars);
-    for (calendars) |*c| c.* = try r.name();
-    const patterns = try t.gpa.alloc([]const u8, try r.count(name_bytes));
+    for (calendars) |*c| c.* = try r.text(u16, std.math.maxInt(u16));
+    const patterns = try t.gpa.alloc([]const u8, try r.count(u32, std.math.maxInt(u32), name_bytes));
     errdefer t.gpa.free(patterns);
-    for (patterns) |*p| p.* = try r.name();
-    const declared = try t.gpa.alloc([]const u8, try r.count(name_bytes));
+    for (patterns) |*p| p.* = try r.text(u16, std.math.maxInt(u16));
+    const declared = try t.gpa.alloc([]const u8, try r.count(u32, std.math.maxInt(u32), name_bytes));
     errdefer t.gpa.free(declared);
-    for (declared) |*d| d.* = try r.name();
+    for (declared) |*d| d.* = try r.text(u16, std.math.maxInt(u16));
     const next_order = try r.int(u64);
     if (next_order > max_order) return error.BadSnapshot;
-    const slots = try t.gpa.alloc(SavedSlot, try r.count(slot_bytes));
+    const slots = try t.gpa.alloc(SavedSlot, try r.count(u32, std.math.maxInt(u32), slot_bytes));
     errdefer t.gpa.free(slots);
     const held_by: Counts = .{ .clocks = n_clocks, .calendars = n_calendars, .patterns = patterns.len, .declared = declared.len };
     for (slots) |*s| s.* = try readSlot(r, held_by, next_order);
@@ -237,7 +243,7 @@ fn read(t: *const Tide, r: *Reader) Error!Saved {
 // How many of each a slot may name.
 const Counts = struct { clocks: usize, calendars: usize, patterns: usize, declared: usize };
 
-fn readSlot(r: *Reader, of: Counts, next_order: u64) Error!SavedSlot {
+fn readSlot(r: *Reader, of: Counts, next_order: u64) ReadError!SavedSlot {
     const clock = try r.int(u16);
     if (clock >= of.clocks) return error.BadSnapshot;
     const paused = try r.int(u8);
@@ -269,8 +275,8 @@ fn readSlot(r: *Reader, of: Counts, next_order: u64) Error!SavedSlot {
                 else => return error.BadSnapshot,
             };
             if (every == .units and every.units.calendar >= of.calendars) return error.BadSnapshot;
-            const times = try r.end();
-            const until = try r.end();
+            const times = try readEnd(r);
+            const until = try readEnd(r);
             const policy = try r.int(u8);
             const next = try r.int(u64);
             const made = try r.int(u64);
@@ -423,39 +429,28 @@ fn remap(t: *const Tide, what: schedule.What, saved: Saved, patterns: *const ByN
     return .{ .recurrence = course };
 }
 
-const Reader = struct {
-    bytes: []const u8,
-    at: usize = 0,
+// How many times or until when, null for no end.
+fn readEnd(r: *Reader) ReadError!?u64 {
+    const is = try r.int(u8);
+    const n = try r.int(u64);
+    if (is > 1) return error.BadSnapshot;
+    return if (is == 1) n else null;
+}
 
-    fn take(r: *Reader, n: usize) Error![]const u8 {
-        if (r.bytes.len - r.at < n) return error.BadSnapshot;
-        const out = r.bytes[r.at..][0..n];
-        r.at += n;
-        return out;
-    }
+test "a clock's fewest bytes and a schedule's are what the smallest take" {
+    const gpa = std.testing.allocator;
+    var one = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "a" }} });
+    defer one.deinit();
+    var two = try Tide.init(gpa, .{ .clocks = &.{ .{ .name = "a" }, .{ .name = "b" } } });
+    defer two.deinit();
+    const bytes = try lengthOf(&one);
+    try expect.equal(@as(usize, clock_bytes + "b".len), try lengthOf(&two) - bytes);
+    _ = try one.at(.fromRaw(0), 1, 0);
+    try expect.equal(@as(usize, slot_bytes), try lengthOf(&one) - bytes);
+}
 
-    fn int(r: *Reader, comptime T: type) Error!T {
-        const b = try r.take(@sizeOf(T));
-        return std.mem.readInt(T, b[0..@sizeOf(T)], .little);
-    }
-
-    // How many times or until when, null for no end.
-    fn end(r: *Reader) Error!?u64 {
-        const is = try r.int(u8);
-        const n = try r.int(u64);
-        if (is > 1) return error.BadSnapshot;
-        return if (is == 1) n else null;
-    }
-
-    // A count of records of at least `each` bytes, no more than the bytes left could hold.
-    fn count(r: *Reader, each: usize) Error!usize {
-        const n = try r.int(u32);
-        if (n > (r.bytes.len - r.at) / each) return error.BadSnapshot;
-        return n;
-    }
-
-    fn name(r: *Reader) Error![]const u8 {
-        const n = try r.int(u16);
-        return r.take(n);
-    }
-};
+fn lengthOf(t: *const Tide) !usize {
+    const bytes = try write(t, std.testing.allocator);
+    defer std.testing.allocator.free(bytes);
+    return bytes.len;
+}

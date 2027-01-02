@@ -788,3 +788,71 @@ test "any bytes restore or are refused, and a refusal changes nothing" {
         }
     }.one, .{});
 }
+
+const dream: Tide.ClockId = .fromRaw(1);
+const post: Tide.PatternDecl = .{ .name = "letters", .pattern = .{ .ticks = &.{ 5, 40, 241 } } };
+
+/// A tide with a schedule of every kind, one of them the story's and one paused, part of the way along.
+fn everySchedule() !Tide {
+    var t = try Tide.init(gpa, .{ .clocks = &.{ .{ .name = "world" }, .{ .name = "dream" } }, .calendars = &.{persona}, .patterns = &.{ post, club } });
+    errdefer t.deinit();
+    t.declared = &.{.{ .name = "market", .key = 7, .clock = clock, .what = .{ .instant = 400 } }};
+    const market = try t.at(clock, 400, 7);
+    t.slots[market.slot].declared = 0;
+    _ = try t.at(dream, 900, 1);
+    _ = try t.every(clock, .{ .first = 3, .every = .{ .ticks = 5 }, .times = 200 }, 2);
+    _ = try t.every(clock, .{ .first = 1, .every = .{ .units = .{ .calendar = 0, .unit = 1, .n = 9 } }, .until = 5000, .policy = .once }, 3);
+    _ = try t.every(clock, .{ .first = 0, .every = .{ .pattern = 0 } }, 4);
+    _ = try t.every(clock, .{ .first = 0, .every = .{ .pattern = 1 } }, 5);
+    try expect.equal(@as(u32, 1), t.pauseKey(1, true));
+    try t.setRate(dream, .{ .ticks = 2, .per = 3 });
+    var buf: [64]Tide.Due = undefined;
+    _ = try t.elapse(dream, 10, &buf);
+    try t.pause(dream, true);
+    _ = try t.advance(clock, 130, &buf);
+    return t;
+}
+
+test "a snapshot is written as 0.3.0 wrote it, and what 0.3.0 wrote is restored" {
+    const written = @embedFile("testdata/snapshot-0.3.0.bin");
+    var t = try everySchedule();
+    defer t.deinit();
+    const saved = try snapshot.write(&t, gpa);
+    defer gpa.free(saved);
+    try expect.equalSlices(u8, written, saved);
+    var buf: [128]Tide.Due = undefined;
+    var first: [128]Tide.Due = undefined;
+    const due = (try t.advance(clock, 300, &first)).due;
+    try std.testing.expect(due.len > 0);
+    try expect.equal(snapshot.Report{}, try snapshot.restore(&t, written));
+    try expect.equal(@as(u64, 130), t.now(clock));
+    try expect.equal(@as(u64, 6), t.now(dream));
+    const again = try snapshot.write(&t, gpa);
+    defer gpa.free(again);
+    try expect.equalSlices(u8, written, again);
+    // what was to come comes as it did
+    const got = (try t.advance(clock, 300, &buf)).due;
+    try expect.equal(due.len, got.len);
+    for (due, got) |x, y| {
+        try expect.equal(x.key, y.key);
+        try expect.equal(x.at, y.at);
+        try expect.equal(x.count, y.count);
+    }
+}
+
+test "a snapshot's count the bytes could not hold is refused before memory is reserved for it" {
+    var t = try Tide.init(gpa, .{ .clocks = &.{.{ .name = "world" }} });
+    defer t.deinit();
+    var none: std.testing.FailingAllocator = .init(gpa, .{ .fail_index = 0 });
+    t.gpa = none.allocator();
+    defer t.gpa = gpa;
+    const head = snapshot.magic ++ "\x03\x00";
+    // the clocks, the calendars, the patterns, the declared and the schedules
+    for ([_][]const u8{
+        head ++ "\x20\x00",
+        head ++ "\x00\x00" ++ "\x10\x00",
+        head ++ "\x00\x00" ++ "\x00\x00" ++ "\xff\xff\xff\xff",
+        head ++ "\x00\x00" ++ "\x00\x00" ++ "\x00\x00\x00\x00" ++ "\xff\xff\xff\xff",
+        head ++ "\x00\x00" ++ "\x00\x00" ++ "\x00\x00\x00\x00" ++ "\x00\x00\x00\x00" ++ "\x01\x00\x00\x00\x00\x00\x00\x00" ++ "\xff\xff\xff\xff",
+    }) |bytes| try expect.failure(error.BadSnapshot, snapshot.restore(&t, bytes));
+}

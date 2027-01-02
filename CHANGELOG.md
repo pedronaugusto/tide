@@ -8,6 +8,15 @@ All notable changes are documented here, following Keep a Changelog 1.1.0.
 
 - Developed on preflight 0.28.0.
 
+### Changed
+
+- Pins riverrun 0.3.1.
+
+### Fixed
+
+- A count in a compiled story's block, or of a snapshot's clocks or calendars, that the bytes after it could not hold is
+  refused (`Malformed`, `BadSnapshot`) before memory is reserved for it.
+
 ## [0.3.0] - 2026-12-29
 
 ### Breaking
